@@ -106,15 +106,15 @@
 "settings.section.codex_client" = "Codex 客户端 / CLI";
 "settings.section.antigravity_service" = "Antigravity 服务";
 "settings.enable_antigravity" = "启用 Antigravity 联动监控";
-"settings.enable_antigravity_help" = "在 Antigravity 运行时同时显示其模型额度与切换器。";
-"settings.antigravity_not_installed" = "未检测到本机安装 Antigravity";
+"settings.enable_antigravity_help" = "通过已登录的 Antigravity CLI 或兼容的桌面会话读取模型额度。";
+"settings.antigravity_not_installed" = "请安装 Antigravity CLI 或兼容的桌面端。";
 "settings.browse" = "浏览…";
 "settings.reset_default" = "恢复默认";
 "settings.codex_status_verified" = "已验证可执行文件";
 "settings.codex_status_not_found" = "未找到可执行文件";
 "settings.codex_status_auto" = "自动检测已生效";
-"settings.antigravity_status_connected" = "服务已连接并活跃";
-"settings.antigravity_status_idle" = "未运行 / 等待 Antigravity 启动";
+"settings.antigravity_status_connected" = "额度可用";
+"settings.antigravity_status_idle" = "等待额度数据";
 "settings.antigravity_group_count_format" = "%d 个模型组";
 
 "settings.app_subtitle" = "Codex、Claude Code 与 Antigravity 额度";
@@ -161,7 +161,7 @@
 "error.antigravity.missing_response" = "Antigravity 返回了无法识别的额度数据。";
 "error.antigravity.missing_groups" = "Antigravity 没有返回额度组。";
 "error.antigravity.missing_limits" = "Antigravity 返回的数据中没有可识别的额度周期。";
-"error.antigravity.not_running" = "请先打开 Antigravity，再读取额度。";
+"error.antigravity.not_running" = "请登录 Antigravity CLI，或打开兼容的 Antigravity 桌面端。";
 "error.antigravity.runtime_unavailable" = "Antigravity 本地额度服务暂不可用。";
 "error.antigravity.quota_unavailable" = "Antigravity 额度暂时无法获取。";
 "error.antigravity.protocol_changed" = "当前 Antigravity 版本使用了尚未支持的额度格式。";
@@ -267,14 +267,14 @@
 
 "antigravity.group.quota_title" = "%@ 额度";
 "antigravity.models.unavailable" = "当前账号暂无可用第三方模型。";
-"antigravity.models.unknown" = "暂时无法读取第三方模型权限，请刷新重试。";
-"antigravity.models.read_failed" = "暂时无法获取模型权限";
+"antigravity.models.unknown" = "尚未确认第三方模型是否可用。";
+"antigravity.models.read_failed" = "模型权限待确认";
 "antigravity.quota.missing" = "未能获取此组额度，请刷新重试。";
 "antigravity.quota.no_reset_time" = "未提供重置时间";
 "antigravity.quota.exhausted" = "额度已耗尽 · 等待重置";
 "antigravity.argon.separate_weekly" = "独立周额度";
 "antigravity.argon.unavailable" = "当前账号暂无 Gemini 4 Argon 使用权限。";
-"antigravity.argon.unknown" = "暂时无法读取 Gemini 4 Argon 权限，请刷新重试。";
+"antigravity.argon.unknown" = "尚未确认 Gemini 4 Argon 是否可用。";
 
 "settings.codex_status_checking" = "正在验证可执行文件…";
 

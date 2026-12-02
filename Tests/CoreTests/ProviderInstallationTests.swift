@@ -12,8 +12,41 @@ struct ProviderInstallationTests {
         #expect(!fixture.antigravity())
         try fixture.directory(".antigravity")
         try fixture.directory(".gemini/antigravity")
+        try fixture.file(".gemini/antigravity-cli/settings.json")
         try fixture.file("Library/Application Support/Antigravity/User/globalStorage/state.vscdb")
         #expect(!fixture.antigravity())
+    }
+
+    @Test("An executable agy enables Antigravity without a desktop app")
+    func installedCLI() throws {
+        let fixture = try InstallationFixture()
+        defer { fixture.remove() }
+        let executable = try fixture.file(".local/bin/agy", permissions: 0o755)
+        let directories = [executable.deletingLastPathComponent()]
+        #expect(fixture.antigravity(cliBinaryDirectories: directories))
+        #expect(
+            ProviderInstallationDetector.antigravityCLI(searchDirectories: directories)
+                == executable.resolvingSymlinksInPath())
+        try FileManager.default.removeItem(at: executable)
+        #expect(!fixture.antigravity(cliBinaryDirectories: directories))
+    }
+
+    @Test("Only links to regular executable CLI files count as installed")
+    func linkedCLI() throws {
+        let fixture = try InstallationFixture()
+        defer { fixture.remove() }
+        let directory = try fixture.directory("bin")
+        let link = directory.appendingPathComponent("agy")
+        let executable = try fixture.file("versions/agy", permissions: 0o644)
+        let fileManager = FileManager.default
+        try fileManager.createSymbolicLink(at: link, withDestinationURL: executable)
+        #expect(!fixture.antigravity(cliBinaryDirectories: [directory]))
+        try fileManager.setAttributes([.posixPermissions: 0o755], ofItemAtPath: executable.path)
+        #expect(fixture.antigravity(cliBinaryDirectories: [directory]))
+        try fileManager.removeItem(at: executable)
+        #expect(!fixture.antigravity(cliBinaryDirectories: [directory]))
+        try fileManager.createDirectory(at: executable, withIntermediateDirectories: true)
+        #expect(!fixture.antigravity(cliBinaryDirectories: [directory]))
     }
 
     @Test(
@@ -85,7 +118,8 @@ struct ProviderInstallationTests {
         #expect(
             !ProviderInstallationDetector.antigravity(
                 homeDirectory: fixture.home,
-                applicationDirectories: []))
+                applicationDirectories: [],
+                cliBinaryDirectories: []))
     }
 
     @Test("Cached scans notice a broken or removed installation immediately")
@@ -182,16 +216,13 @@ private struct InstallationFixture {
             .write(to: bundle.appendingPathComponent("Contents/Info.plist"))
     }
 
-    func antigravity() -> Bool {
-        ProviderInstallationDetector.antigravity(
-            homeDirectory: home,
-            applicationDirectories: [home.appendingPathComponent("Applications", isDirectory: true)])
-    }
-
-    func antigravity(cache: ApplicationInstallationCache) -> Bool {
+    func antigravity(
+        cliBinaryDirectories: [URL] = [], cache: ApplicationInstallationCache? = nil
+    ) -> Bool {
         ProviderInstallationDetector.antigravity(
             homeDirectory: home,
             applicationDirectories: [home.appendingPathComponent("Applications", isDirectory: true)],
+            cliBinaryDirectories: cliBinaryDirectories,
             cache: cache)
     }
 }

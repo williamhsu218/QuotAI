@@ -40,7 +40,8 @@ private actor DiscoveryCounter {
         let fixture = RuntimeFixture()
         let client = AntigravityQuotaClient(
             discover: { .localService(await fixture.discover()) },
-            rpc: { runtime, path, _ in try await fixture.request(runtime, path: path) })
+            rpc: { runtime, path, _ in try await fixture.request(runtime, path: path) },
+            cli: { throw AntigravityQuotaClientError.cliUnavailable })
         _ = try await client.fetch()
         _ = try await client.fetch()
         let cached = await fixture.counts()
@@ -51,7 +52,8 @@ private actor DiscoveryCounter {
         precondition(recovered.0 == 2, "Failed cached endpoint was not rediscovered")
         let dead = AntigravityQuotaClient(
             discover: { .localService(await fixture.discover()) }, isAlive: { _ in false },
-            rpc: { runtime, path, _ in try await fixture.request(runtime, path: path) })
+            rpc: { runtime, path, _ in try await fixture.request(runtime, path: path) },
+            cli: { throw AntigravityQuotaClientError.cliUnavailable })
         _ = try await dead.fetch()
         _ = try await dead.fetch()
         let restarted = await fixture.counts()
@@ -59,12 +61,12 @@ private actor DiscoveryCounter {
         print("PASS: memory cache reuse, stale endpoint recovery, dead process invalidation")
 
         let cliClient = AntigravityQuotaClient(
-            discover: { .cli },
-            rpc: { _, _, _ in fatalError("CLI discovery unexpectedly called the local service") },
+            discover: { fatalError("A working CLI does not need desktop discovery") },
+            rpc: { _, _, _ in fatalError("A working CLI does not need the local service") },
             cli: { .preview })
         let cliSnapshot = try await cliClient.fetch()
         precondition(cliSnapshot.groups.map(\.id) == AntigravityQuotaSnapshot.preview.groups.map(\.id))
-        print("PASS: CLI discovery uses the CLI quota source")
+        print("PASS: CLI quota is independent of desktop runtime discovery")
 
         let home = ProcessInfo.processInfo.environment["HOME"]
         let inherited = try await ProcessIO.capture(
@@ -81,11 +83,14 @@ private actor DiscoveryCounter {
             print("Checking native transport case \(index)")
             fflush(nil)
             let counter = DiscoveryCounter()
-            let client = AntigravityQuotaClient(discover: {
-                .localService(
-                    await counter.discover(
-                        port: port, scheme: index == 1 ? "https" : "http", host: index == 2 ? "[::1]" : "127.0.0.1"))
-            })
+            let client = AntigravityQuotaClient(
+                discover: {
+                    .localService(
+                        await counter.discover(
+                            port: port, scheme: index == 1 ? "https" : "http", host: index == 2 ? "[::1]" : "127.0.0.1")
+                    )
+                },
+                cli: { throw AntigravityQuotaClientError.cliUnavailable })
             if index == 3 || index == 4 {
                 do {
                     _ = try await client.fetch()

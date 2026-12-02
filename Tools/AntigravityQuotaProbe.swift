@@ -32,8 +32,16 @@ struct AntigravityQuotaProbe {
 
     static func main() async throws {
         if CommandLine.arguments.contains("--live") {
-            let snapshot = try await AntigravityQuotaClient().fetch()
+            let quota = try await AntigravityQuotaClient().fetch()
+            let snapshot: AntigravityQuotaSnapshot
+            if quota.source == .cli, let models = try? await AntigravityCLI.fetchModelAccess() {
+                snapshot = quota.withMetadata(
+                    plan: quota.subscriptionPlan, thirdParty: models.thirdParty, argon: models.argon)
+            } else {
+                snapshot = quota
+            }
             let summary: [String: Any] = [
+                "source": snapshot.source?.rawValue ?? "desktop",
                 "thirdPartyAvailability": snapshot.thirdPartyAvailability.rawValue,
                 "argonAvailability": snapshot.argonAvailability.rawValue,
                 "displayGroups": snapshot.displayGroups.map { group in

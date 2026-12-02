@@ -4,19 +4,49 @@ import Foundation
 /// Configuration, usage caches and application-support directories are never
 /// evidence of an installation: they can remain after the program is removed.
 public enum ProviderInstallationDetector {
+    /// - Parameter cliBinaryDirectories: Replaces the default CLI search locations when supplied.
     /// - Parameter cache: Reuses earlier directory scans. Nil scans every time.
     public static func antigravity(
         homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser,
         applicationDirectories: [URL]? = nil,
+        cliBinaryDirectories: [URL]? = nil,
         fileManager: FileManager = .default,
         cache: ApplicationInstallationCache? = nil
     ) -> Bool {
-        containsApplication(
+        if antigravityCLI(
+            homeDirectory: homeDirectory, searchDirectories: cliBinaryDirectories, fileManager: fileManager)
+            != nil
+        {
+            return true
+        }
+        return containsApplication(
             bundleIdentifier: "com.google.antigravity",
             directories: applicationDirectories ?? defaultApplicationDirectories(homeDirectory),
             fileManager: fileManager,
             cache: cache
         )
+    }
+
+    static func antigravityCLI(
+        homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser,
+        searchDirectories: [URL]? = nil,
+        fileManager: FileManager = .default
+    ) -> URL? {
+        let directories = searchDirectories ?? defaultAntigravityCLIDirectories(homeDirectory)
+        return directories.lazy.filter(\.isFileURL).compactMap { directory in
+            resolvedExecutable(directory.appendingPathComponent("agy"), fileManager: fileManager)
+        }.first
+    }
+
+    private static func defaultAntigravityCLIDirectories(_ homeDirectory: URL) -> [URL] {
+        let pathDirectories = (ProcessInfo.processInfo.environment["PATH"] ?? "")
+            .split(separator: ":").filter { $0.hasPrefix("/") }
+            .map { URL(fileURLWithPath: String($0), isDirectory: true) }
+        return [
+            homeDirectory.appendingPathComponent(".local/bin", isDirectory: true),
+            URL(fileURLWithPath: "/opt/homebrew/bin", isDirectory: true),
+            URL(fileURLWithPath: "/usr/local/bin", isDirectory: true)
+        ] + pathDirectories
     }
 
     private static func defaultApplicationDirectories(_ homeDirectory: URL) -> [URL] {
@@ -80,20 +110,21 @@ public enum ProviderInstallationDetector {
             !executable.contains("/"),
             executable != ".", executable != ".."
         else { return false }
-        return isExecutableFile(
+        return resolvedExecutable(
             application.appendingPathComponent("Contents/MacOS", isDirectory: true)
                 .appendingPathComponent(executable),
             fileManager: fileManager
-        )
+        ) != nil
     }
 
-    private static func isExecutableFile(_ url: URL, fileManager: FileManager) -> Bool {
-        guard url.isFileURL else { return false }
+    private static func resolvedExecutable(_ url: URL, fileManager: FileManager) -> URL? {
+        guard url.isFileURL else { return nil }
         let resolved = url.resolvingSymlinksInPath()
         guard let attributes = try? fileManager.attributesOfItem(atPath: resolved.path),
-            attributes[.type] as? FileAttributeType == .typeRegular
-        else { return false }
-        return fileManager.isExecutableFile(atPath: resolved.path)
+            attributes[.type] as? FileAttributeType == .typeRegular,
+            fileManager.isExecutableFile(atPath: resolved.path)
+        else { return nil }
+        return resolved
     }
 }
 

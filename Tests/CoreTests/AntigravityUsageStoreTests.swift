@@ -139,6 +139,7 @@ struct AntigravityUsageStoreTests {
         let store = AntigravityUsageStore(
             defaults: defaults.defaults,
             fetchSnapshot: { cliSnapshot },
+            fetchCLIModelAccess: { (.available, .unknown) },
             fetchCLISubscriptionPlan: {
                 let count = await planCalls.values.count + 1
                 await planCalls.append(count)
@@ -147,6 +148,7 @@ struct AntigravityUsageStoreTests {
                 return nextPlan.value
             },
             cliPlanRefreshInterval: 3_600,
+            cliExecutableIdentity: { nil },
             installationDetector: { true }
         )
         store.start()
@@ -199,11 +201,13 @@ struct AntigravityUsageStoreTests {
         let store = AntigravityUsageStore(
             defaults: defaults.defaults,
             fetchSnapshot: { cliSnapshot },
+            fetchCLIModelAccess: { (.available, .unknown) },
             fetchCLISubscriptionPlan: {
                 await planGate.wait()
                 await planReturned.append(true)
                 return SubscriptionPlan(identifier: "Google AI Pro")
             },
+            cliExecutableIdentity: { nil },
             installationDetector: { true }
         )
         store.start()
@@ -214,5 +218,108 @@ struct AntigravityUsageStoreTests {
         try await waitUntil("late plan probe finishes") { await planReturned.values.count == 1 }
         try await Task.sleep(for: .milliseconds(50))
         #expect(store.snapshot == nil && store.phase == .idle)
+    }
+
+    @Test("CLI model access is off the quota critical path and refreshes only when due")
+    func cliModelAccessRefreshesIndependently() async throws {
+        let defaults = try IsolatedDefaults()
+        defer { defaults.remove() }
+        let selectionKeys = [DefaultsKey.menuBarAntigravityGroup, DefaultsKey.panelAntigravityGroup]
+        for key in selectionKeys { defaults.defaults.set("3p", forKey: key) }
+        let clock = LockedValue(Date(timeIntervalSince1970: 1_800_000_000))
+        let calls = CallLog<Bool>()
+        let gate = Gate()
+        let available = LockedValue(false)
+        let quota = AntigravityQuotaSnapshot(
+            fetchedAt: clock.value, groups: AntigravityQuotaSnapshot.preview.groups,
+            subscriptionPlan: SubscriptionPlan(identifier: "Google AI Pro"), source: .cli)
+        let store = AntigravityUsageStore(
+            defaults: defaults.defaults,
+            fetchSnapshot: { quota },
+            fetchCLIModelAccess: {
+                await calls.append(true)
+                await gate.wait()
+                return (available.value ? .available : .unavailable, .unavailable)
+            },
+            fetchCLISubscriptionPlan: {
+                Issue.record("A reported plan should not start a plan probe")
+                return nil
+            },
+            cliExecutableIdentity: { nil },
+            metadataNow: { clock.value },
+            installationDetector: { true })
+        store.start()
+        defer { store.stop() }
+        try await waitUntil("model lookup has started") { await calls.values.count == 1 }
+        #expect(store.phase == .ready && store.snapshot?.group(id: "gemini")?.fiveHour != nil)
+        #expect(store.snapshot?.thirdPartyAvailability == .unknown)
+
+        await gate.open()
+        try await waitUntil("model access is visible") { store.snapshot?.thirdPartyAvailability == .unavailable }
+        #expect(selectionKeys.allSatisfy { defaults.defaults.string(forKey: $0) == "3p" })
+
+        clock.value += 900
+        await store.refresh()
+        #expect(store.snapshot?.thirdPartyAvailability == .unavailable)
+        #expect(await calls.values.count == 1)
+
+        available.value = true
+        clock.value += 2_700
+        await store.refresh()
+        try await waitUntil("expiring model access is refreshed") {
+            store.snapshot?.thirdPartyAvailability == .available
+        }
+        #expect(await calls.values.count == 2)
+    }
+
+    @Test("A new weekly reset scope rejects in-flight model metadata from the previous scope")
+    func cliQuotaScopeChangeRejectsLateModelMetadata() async throws {
+        let defaults = try IsolatedDefaults()
+        defer { defaults.remove() }
+        let plan = SubscriptionPlan(identifier: "Google AI Pro")
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        func quota(resetIn seconds: TimeInterval) -> AntigravityQuotaSnapshot {
+            AntigravityQuotaSnapshot(
+                fetchedAt: now,
+                groups: [
+                    .init(
+                        id: "gemini", displayName: "Gemini", fiveHour: nil,
+                        sevenDay: .init(kind: .sevenDay, remainingPercent: 50, resetsAt: now + seconds))
+                ],
+                subscriptionPlan: plan, source: .cli)
+        }
+        let responses = Responses([.success(quota(resetIn: 7_000)), .success(quota(resetIn: 20_000))])
+        let oldGate = Gate()
+        let calls = CallLog<Int>()
+        let finished = CallLog<Bool>()
+        let store = AntigravityUsageStore(
+            defaults: defaults.defaults,
+            fetchSnapshot: { try await responses.next() },
+            fetchCLIModelAccess: {
+                let index = await calls.values.count
+                await calls.append(index)
+                if index == 0 {
+                    await oldGate.wait()
+                    await finished.append(true)
+                    return (.available, .available)
+                }
+                return (.unavailable, .unavailable)
+            },
+            fetchCLISubscriptionPlan: { nil },
+            cliExecutableIdentity: { nil },
+            installationDetector: { true })
+        store.start()
+        defer { store.stop() }
+        try await waitUntil("old scope model lookup starts") { await calls.values == [0] }
+
+        await store.refresh()
+        try await waitUntil("new scope model result applies") { store.snapshot?.thirdPartyAvailability == .unavailable }
+        #expect(await calls.values == [0, 1])
+
+        await oldGate.open()
+        try await waitUntil("old scope lookup returns") { await finished.values == [true] }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(store.snapshot?.thirdPartyAvailability == .unavailable)
+        #expect(store.snapshot?.group(id: "gemini")?.sevenDay?.resetsAt == now + 20_000)
     }
 }

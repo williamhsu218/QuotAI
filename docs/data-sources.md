@@ -13,26 +13,29 @@ Codex 额度、套餐名称与 Token 用量仅缓存在本机 Application Suppor
 可选的 `account/usage/read` 失败或超时不影响额度读取；暂时缺失时保留最近缓存，
 接口明确返回空用量时清除旧图表。Token 数据为账户接口统计，不代表本 App 产生的用量。
 
-较早的 Antigravity 版本通过本机 language-server 读取额度。QuotAI 发现它的监听端口，并调用
-`exa.language_server_pb.LanguageServerService/RetrieveUserQuotaSummary`。瞬时本地
-CSRF 信息只在单次刷新内驻留内存；Antigravity 额度、认证信息和账户明细不会写入
-缓存或日志。该 RPC 曾在 Antigravity 2.8.1 验证，但不是公开承诺稳定的接口；
-Antigravity 2.34.0 改用新的本地连接方式。此时 QuotAI 调用已登录的 Antigravity CLI
-1.5.13 或更新版本，通过内置命令 `agy -p /usage --output-format json` 读取额度与重置时间，
-通过 `agy models` 读取该账号的可用模型。面板底部会显示 `CLI`。若要查看桌面端账号的额度，
-请在两端登录同一个账号。CLI 的 `/usage` 结果未包含套餐名时，QuotAI 通过
-`--settings` 配置本次查询的 `statusLine` 回调，异步读取 `plan_tier`。回调只交付套餐字段，查询结束后清理临时文件，
-套餐缓存仅保留在内存中。已知套餐在短暂查询失败期间继续显示，后续成功查询会更新徽标。
-QuotAI 在临时目录运行查询，使用 CLI 自己的登录状态，只接受零轮次、零 Token 的结构化额度报告。
-[Antigravity CLI 官方用法](https://antigravity.google/docs/cli/headless/) / [Status line 文档](https://antigravity.google/docs/cli/statusline)
+QuotAI 优先使用已登录的 Antigravity CLI 1.5.13 或更新版本。仅安装 CLI 即可启用，面板底部显示 `CLI`。
+QuotAI 在临时目录运行内置命令 `agy -p /usage --output-format json`，只接受零轮次、零 Token 的结构化额度报告。
+显示的额度归 CLI 当前账号。若要与桌面端对照，请确认两端登录的是同一个账号。
+[Antigravity CLI 官方用法](https://antigravity.google/docs/cli/headless/) / [Google 的零模型额度说明](https://antigravity.google/docs/changelog?tab=cli#rel-cli-1.1.11)
+
+可用模型通过 `agy --output-format json models` 读取。额度报告包含套餐时直接使用，缺失时才通过本次查询的临时 `statusLine` 回调读取 `plan_tier`。
+额度先更新。模型权限和套餐探测独立运行，成功后在内存中保留最多 60 分钟。手动刷新也会更新这些信息。
+CLI 文件、额度分组或报告的档位变化时会重新读取；额度查询失败时清除暂存信息。
+回调只交付套餐字段，查询结束后清理临时文件。CLI 的额度报告未提供账号标识。
+[官方模型说明](https://antigravity.google/docs/models) / [Status line 文档](https://antigravity.google/docs/cli/statusline)
+
+CLI 缺失或版本不受支持时，运行中的旧版 Antigravity 桌面端可通过本机 language-server 提供额度。
+QuotAI 发现监听端口并调用 `exa.language_server_pb.LanguageServerService/RetrieveUserQuotaSummary`。
+瞬时本地 CSRF 信息只在请求中使用。Antigravity 额度、认证信息和账户明细不会写入查询缓存或日志。
+该 RPC 曾在 Antigravity 2.8.1 验证，稳定性随桌面端版本而变化。
 
 旧本机接口会同时读取 `GetUserStatus` 的账号模型配置，以启用状态和适用套餐判断第三方与 Argon 模型权限，
 不按模型版本或套餐名称推测，也不把额度池存在或剩余百分比当作使用权限。
 确认没有可用第三方模型时隐藏该标签；仅剩 Gemini 时取消切换控件，面板与菜单栏的
 第三方选择回退为 Gemini。额度为零仍保留标签、0% 与重置时间。
-模型权限读取失败时保留选择、隐藏第三方百分比并提示重试；整个额度请求失败时清除旧快照，
-菜单栏显示 `--`。只有明确无权限时才持久化上述回退，临时读取失败不会改写选择。
-设置页只列可展示的额度组，并说明无第三方模型或权限读取失败的原因。
+模型权限未确认时保留选择并隐藏第三方百分比。整个额度请求失败时清除旧快照，菜单栏显示 `--`。
+只有旧桌面端的同源额度与模型配置确认权限被拒绝时，才持久化上述回退。CLI 的辅助模型信息只用于当前显示。
+设置页显示可用额度组与第三方模型权限状态。
 
 2026-10-23 在 Antigravity 2.25.0 核实：付费 Pro 可用 Gemini 4 Argon，独立额度桶为
 `gemini-argon-wtu-weekly`，只含 `weekly` 周期；面板和菜单栏按该池的比例、重置时间显示，

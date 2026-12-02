@@ -106,15 +106,15 @@
 "settings.section.codex_client" = "Codex CLI / Client";
 "settings.section.antigravity_service" = "Antigravity Service";
 "settings.enable_antigravity" = "Enable Antigravity integration";
-"settings.enable_antigravity_help" = "Show Antigravity model quota alongside Codex when Antigravity is running.";
-"settings.antigravity_not_installed" = "Not installed on this Mac";
+"settings.enable_antigravity_help" = "Read model quota from a signed-in Antigravity CLI or a compatible desktop session.";
+"settings.antigravity_not_installed" = "Install Antigravity CLI or a compatible desktop app.";
 "settings.browse" = "Browse…";
 "settings.reset_default" = "Reset";
 "settings.codex_status_verified" = "Executable verified";
 "settings.codex_status_not_found" = "Executable not found";
 "settings.codex_status_auto" = "Auto-detected";
-"settings.antigravity_status_connected" = "Connected & Active";
-"settings.antigravity_status_idle" = "Idle / Not Running";
+"settings.antigravity_status_connected" = "Quota available";
+"settings.antigravity_status_idle" = "Waiting for quota";
 "settings.antigravity_group_count_format" = "%d groups";
 
 "settings.app_subtitle" = "Codex, Claude Code & Antigravity Quotas";
@@ -161,7 +161,7 @@
 "error.antigravity.missing_response" = "Antigravity returned unrecognized quota data.";
 "error.antigravity.missing_groups" = "Antigravity returned no quota groups.";
 "error.antigravity.missing_limits" = "Antigravity returned no recognizable quota windows.";
-"error.antigravity.not_running" = "Open Antigravity to read its quota.";
+"error.antigravity.not_running" = "Sign in to Antigravity CLI, or open a compatible Antigravity desktop app.";
 "error.antigravity.runtime_unavailable" = "Antigravity's local quota service is unavailable.";
 "error.antigravity.quota_unavailable" = "Antigravity quota is temporarily unavailable.";
 "error.antigravity.protocol_changed" = "This Antigravity version uses an unsupported quota format.";
@@ -267,14 +267,14 @@
 
 "antigravity.group.quota_title" = "%@ quota";
 "antigravity.models.unavailable" = "No third-party models are available for this account.";
-"antigravity.models.unknown" = "Third-party model access could not be read. Try refreshing.";
-"antigravity.models.read_failed" = "Model access unavailable";
+"antigravity.models.unknown" = "Third-party model access has not been confirmed.";
+"antigravity.models.read_failed" = "Model access unconfirmed";
 "antigravity.quota.missing" = "No quota was returned for this group. Try refreshing.";
 "antigravity.quota.no_reset_time" = "No reset time reported";
 "antigravity.quota.exhausted" = "Quota exhausted · waiting for reset";
 "antigravity.argon.separate_weekly" = "Independent weekly quota";
 "antigravity.argon.unavailable" = "Gemini 4 Argon is not available for this account.";
-"antigravity.argon.unknown" = "Gemini 4 Argon access could not be read. Try refreshing.";
+"antigravity.argon.unknown" = "Gemini 4 Argon access has not been confirmed.";
 
 "settings.codex_status_checking" = "Checking executable…";
 
