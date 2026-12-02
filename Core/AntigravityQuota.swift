@@ -206,12 +206,18 @@ public struct AntigravityQuotaSnapshot: Codable, Equatable, Sendable {
     }
 
     public func withSubscriptionPlan(_ plan: SubscriptionPlan?) -> AntigravityQuotaSnapshot {
+        withMetadata(plan: plan, thirdParty: thirdPartyAvailability, argon: argonAvailability)
+    }
+
+    func withMetadata(
+        plan: SubscriptionPlan?, thirdParty: AntigravityModelAvailability, argon: AntigravityModelAvailability
+    ) -> AntigravityQuotaSnapshot {
         AntigravityQuotaSnapshot(
             fetchedAt: fetchedAt,
             groups: groups,
             subscriptionPlan: plan,
-            thirdPartyAvailability: thirdPartyAvailability,
-            argonAvailability: argonAvailability,
+            thirdPartyAvailability: thirdParty,
+            argonAvailability: argon,
             source: source
         )
     }

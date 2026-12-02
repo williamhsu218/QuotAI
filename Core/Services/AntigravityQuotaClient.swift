@@ -16,7 +16,7 @@ enum AntigravityQuotaClientError: LocalizedError {
         case .notRunning:
             L10n.text(
                 "error.antigravity.not_running",
-                fallback: "Open Antigravity to read its quota."
+                fallback: "Sign in to Antigravity CLI, or open a compatible Antigravity desktop app."
             )
         case .runtimeUnavailable:
             L10n.text(
@@ -119,6 +119,17 @@ actor AntigravityQuotaClient {
 
     func fetch() async throws -> AntigravityQuotaSnapshot {
         try Task.checkCancellation()
+        do {
+            let snapshot = try await cli()
+            try Task.checkCancellation()
+            cachedRuntime = nil
+            Self.logger.info(
+                "Antigravity CLI quota refresh succeeded; groupCount=\(snapshot.groups.count, privacy: .public)")
+            return snapshot
+        } catch AntigravityQuotaClientError.cliUnavailable {
+            try Task.checkCancellation()
+        }
+
         if let runtime = cachedRuntime, isAlive(runtime.processID) {
             do { return try await read(runtime) } catch is CancellationError { throw CancellationError() } catch {
                 try Task.checkCancellation()
@@ -131,11 +142,7 @@ actor AntigravityQuotaClient {
         let discovery = try await discover()
         try Task.checkCancellation()
         guard case .localService(let runtimes) = discovery else {
-            let snapshot = try await cli()
-            try Task.checkCancellation()
-            Self.logger.info(
-                "Antigravity CLI quota refresh succeeded; groupCount=\(snapshot.groups.count, privacy: .public)")
-            return snapshot
+            throw AntigravityQuotaClientError.cliUnavailable
         }
         var receivedUnrecognizedResponse = false
         for runtime in runtimes {
@@ -330,18 +337,43 @@ enum AntigravityCLI {
         label: "com.willhsu.QuotAI.antigravity-cli", qos: .utility, attributes: .concurrent)
     private static let logger = Logger(
         subsystem: Bundle.main.bundleIdentifier ?? "com.willhsu.QuotAI", category: "AntigravityCLI")
+    private static let versionCapability = VersionCapabilityCache()
+
+    struct ExecutableIdentity: Equatable, Sendable {
+        fileprivate let url: URL
+        private let device: UInt64
+        private let inode: UInt64
+        private let size: UInt64
+        private let modifiedAt: Date
+
+        init?(executable: URL) {
+            guard executable.isFileURL else { return nil }
+            let resolved = executable.resolvingSymlinksInPath()
+            let files = FileManager.default
+            guard let attributes = try? files.attributesOfItem(atPath: resolved.path),
+                attributes[.type] as? FileAttributeType == .typeRegular,
+                files.isExecutableFile(atPath: resolved.path),
+                let device = attributes[.systemNumber] as? NSNumber,
+                let inode = attributes[.systemFileNumber] as? NSNumber,
+                let size = attributes[.size] as? NSNumber,
+                let modifiedAt = attributes[.modificationDate] as? Date
+            else { return nil }
+            self.url = resolved
+            self.device = device.uint64Value
+            self.inode = inode.uint64Value
+            self.size = size.uint64Value
+            self.modifiedAt = modifiedAt
+        }
+    }
+
+    static func executableIdentity() -> ExecutableIdentity? {
+        locate().flatMap(ExecutableIdentity.init(executable:))
+    }
 
     static func fetch(executable: URL? = nil, usageTimeout: TimeInterval = 32) async throws -> AntigravityQuotaSnapshot
     {
-        guard let executable = executable ?? locate() else { throw AntigravityQuotaClientError.cliUnavailable }
         do {
-            let version = try await ProcessIO.capture(
-                executable: executable, arguments: ["--version"], timeout: 4, outputLimit: 1024, on: queue)
-            guard supportsHeadlessUsage(version) else { throw AntigravityQuotaClientError.cliUnavailable }
-
-            // The two read-only commands use separate working directories and can run together.
-            async let modelList = try? ProcessIO.capture(
-                executable: executable, arguments: ["models"], timeout: 12, outputLimit: 128 * 1024, on: queue)
+            let executable = try await supportedExecutable(executable)
             let quota: Data
             do {
                 quota = try await ProcessIO.capture(
@@ -354,9 +386,8 @@ enum AntigravityCLI {
                 try Task.checkCancellation()
                 throw AntigravityQuotaClientError.cliTimedOut
             }
-            let models = await modelList
             try Task.checkCancellation()
-            return try AntigravityQuotaParser.parseCLIReport(quota, modelList: models)
+            return try AntigravityQuotaParser.parseCLIReport(quota, modelList: nil)
         } catch ProcessIO.CaptureError.oversizedOutput {
             throw AntigravityQuotaClientError.protocolChanged
         } catch is ProcessIO.CaptureError {
@@ -367,22 +398,42 @@ enum AntigravityCLI {
         }
     }
 
+    static func fetchModelAccess(
+        executable: URL? = nil
+    ) async throws -> (
+        thirdParty: AntigravityModelAvailability, argon: AntigravityModelAvailability
+    ) {
+        do {
+            let executable = try await supportedExecutable(executable)
+            let models = try await ProcessIO.capture(
+                executable: executable, arguments: ["--output-format", "json", "models"], timeout: 12,
+                outputLimit: 128 * 1024, on: queue)
+            try Task.checkCancellation()
+            return AntigravityModelAccessParser.cliAvailability(data: models)
+        } catch ProcessIO.CaptureError.timedOut {
+            try Task.checkCancellation()
+            throw AntigravityQuotaClientError.cliTimedOut
+        } catch ProcessIO.CaptureError.oversizedOutput {
+            throw AntigravityQuotaClientError.protocolChanged
+        } catch is ProcessIO.CaptureError {
+            try Task.checkCancellation()
+            throw AntigravityQuotaClientError.cliQueryFailed
+        }
+    }
+
     /// Reads the authenticated account's subscription tier from Antigravity CLI's
     /// documented `statusLine` JSON payload using an ephemeral `--settings` override
     /// in an isolated temporary directory. Never modifies user settings or sends a prompt.
     static func fetchSubscriptionPlan(
         executable: URL? = nil, timeout: TimeInterval = 20
     ) async throws -> SubscriptionPlan? {
-        guard let executable = executable ?? locate() else { throw AntigravityQuotaClientError.cliUnavailable }
-        let version: Data
+        let verifiedExecutable: URL
         do {
-            version = try await ProcessIO.capture(
-                executable: executable, arguments: ["--version"], timeout: 4, outputLimit: 1024, on: queue)
+            verifiedExecutable = try await supportedExecutable(executable)
         } catch is ProcessIO.CaptureError {
             try Task.checkCancellation()
             throw AntigravityQuotaClientError.cliQueryFailed
         }
-        guard supportsHeadlessUsage(version) else { throw AntigravityQuotaClientError.cliUnavailable }
 
         let control = PlanProbeControl()
         return try await withTaskCancellationHandler {
@@ -441,7 +492,7 @@ enum AntigravityCLI {
 
                 let slaveHandle = FileHandle(fileDescriptor: slaveFD, closeOnDealloc: false)
                 let process = Process()
-                process.executableURL = executable
+                process.executableURL = verifiedExecutable
                 process.currentDirectoryURL = directory
                 process.arguments = ["--settings", settingsJSON, "--log-file", "agy.log"]
                 var environment = ProcessInfo.processInfo.environment
@@ -518,15 +569,37 @@ enum AntigravityCLI {
             && !numbers.lexicographicallyPrecedes([1, 5, 13])
     }
 
+    private static func supportedExecutable(_ executable: URL?) async throws -> URL {
+        try Task.checkCancellation()
+        guard let url = executable ?? locate(), let identity = ExecutableIdentity(executable: url) else {
+            throw AntigravityQuotaClientError.cliUnavailable
+        }
+        guard try await versionCapability.isSupported(identity) else {
+            throw AntigravityQuotaClientError.cliUnavailable
+        }
+        try Task.checkCancellation()
+        return identity.url
+    }
+
     private static func locate() -> URL? {
-        let home = FileManager.default.homeDirectoryForCurrentUser
-        let path = ProcessInfo.processInfo.environment["PATH"] ?? ""
-        let candidates =
-            [home.appendingPathComponent(".local/bin/agy").path, "/opt/homebrew/bin/agy", "/usr/local/bin/agy"]
-            + path.split(separator: ":").filter { $0.hasPrefix("/") }.map { String($0) + "/agy" }
-        return candidates.map { URL(fileURLWithPath: $0).resolvingSymlinksInPath() }.first {
-            (try? FileManager.default.attributesOfItem(atPath: $0.path)[.type] as? FileAttributeType) == .typeRegular
-                && FileManager.default.isExecutableFile(atPath: $0.path)
+        ProviderInstallationDetector.antigravityCLI()
+    }
+
+    private actor VersionCapabilityCache {
+        private var entries: [URL: (identity: ExecutableIdentity, isSupported: Bool)] = [:]
+
+        func isSupported(_ identity: ExecutableIdentity) async throws -> Bool {
+            if let cached = entries[identity.url], cached.identity == identity { return cached.isSupported }
+            let version = try await ProcessIO.capture(
+                executable: identity.url, arguments: ["--version"], timeout: 4, outputLimit: 1024,
+                on: AntigravityCLI.queue)
+            try Task.checkCancellation()
+            guard ExecutableIdentity(executable: identity.url) == identity else {
+                throw AntigravityQuotaClientError.cliQueryFailed
+            }
+            let supported = AntigravityCLI.supportsHeadlessUsage(version)
+            entries[identity.url] = (identity, supported)
+            return supported
         }
     }
 }

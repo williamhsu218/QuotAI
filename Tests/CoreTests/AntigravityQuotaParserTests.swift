@@ -92,15 +92,13 @@ func rejectsAntigravityCLINonQuotaResults() {
     }
 }
 
-@Test("Antigravity CLI queries quota and model access concurrently")
-func antigravityCLIOverlapsQuotaAndModelQueries() async throws {
+@Test("Antigravity CLI queries quota without starting a model lookup")
+func antigravityCLIReadsQuotaIndependently() async throws {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(
-        "quotai-parallel-cli-" + UUID().uuidString, isDirectory: true)
+        "quotai-quota-cli-" + UUID().uuidString, isDirectory: true)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
     defer { try? FileManager.default.removeItem(at: directory) }
     try cliQuotaReport().write(to: directory.appendingPathComponent("quota.output"))
-    try Data("gemini-4-argon-high\tGemini 4 Argon\ngpt-oss-120b-medium\tGPT-OSS\n".utf8)
-        .write(to: directory.appendingPathComponent("models.output"))
     let executable = directory.appendingPathComponent("agy")
     let script = #"""
         #!/bin/sh
@@ -110,25 +108,18 @@ func antigravityCLIOverlapsQuotaAndModelQueries() async throws {
           --version) printf '1.5.13\n'; exit 0 ;;
           --settings)
             [ "$3" = "--print-timeout" ] && [ "$4" = "28s" ] || exit 2
-            query=quota; peer=models ;;
-          models) query=models; peer=quota ;;
+            /bin/cat "$fixture_dir/quota.output" ;;
+          models|--output-format) : > "$fixture_dir/models.called"; exit 2 ;;
           *) exit 2 ;;
         esac
-        : > "$fixture_dir/$query.started"
-        attempts=0
-        until [ -f "$fixture_dir/$peer.started" ]; do
-          attempts=$((attempts + 1))
-          [ "$attempts" -lt 100 ] || exit 3
-          /bin/sleep 0.05
-        done
-        /bin/cat "$fixture_dir/$query.output"
         """#
     try script.write(to: executable, atomically: true, encoding: .utf8)
     try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
 
     let snapshot = try await AntigravityCLI.fetch(executable: executable)
     #expect(snapshot.panelGroups.map(\.id) == ["gemini", "gemini-argon-wtu", "3p"])
-    #expect(snapshot.argonAvailability == .available && snapshot.thirdPartyAvailability == .available)
+    #expect(snapshot.argonAvailability == .unknown && snapshot.thirdPartyAvailability == .unknown)
+    #expect(!FileManager.default.fileExists(atPath: directory.appendingPathComponent("models.called").path))
 }
 
 @Test("Antigravity CLI reports a distinct error when the quota read times out")
@@ -142,7 +133,6 @@ func antigravityCLIReportsQuotaTimeout() async throws {
         #!/bin/sh
         case "$1" in
           --version) printf '1.5.13\\n' ;;
-          models) exit 0 ;;
           --settings) exec /bin/sleep 5 ;;
           *) exit 2 ;;
         esac

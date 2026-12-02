@@ -461,7 +461,9 @@ struct SettingsView: View {
                         .help(
                             L10n.text(
                                 "settings.enable_antigravity_help",
-                                fallback: "Show Antigravity model quota alongside Codex when Antigravity is running.")
+                                fallback:
+                                    "Read model quota from a signed-in Antigravity CLI or a compatible desktop session."
+                            )
                         )
                         .onChange(of: antigravityIntegrationEnabled) {
                             model.preferencesDidChange()
@@ -486,8 +488,8 @@ struct SettingsView: View {
                                 Text(
                                     antigravityIsConnected
                                         ? L10n.text(
-                                            "settings.antigravity_status_connected", fallback: "Connected & Active")
-                                        : L10n.text("settings.antigravity_status_idle", fallback: "Idle / Not Running")
+                                            "settings.antigravity_status_connected", fallback: "Quota available")
+                                        : L10n.text("settings.antigravity_status_idle", fallback: "Waiting for quota")
                                 )
                                 .font(.system(size: 12, weight: .medium))
 
@@ -519,9 +521,13 @@ struct SettingsView: View {
                                 .fill(AppTheme.secondaryText.opacity(0.6))
                                 .frame(width: 7, height: 7)
 
-                            Text(L10n.text("settings.antigravity_not_installed", fallback: "Not installed on this Mac"))
-                                .font(.system(size: AppTheme.TypeSize.caption))
-                                .foregroundStyle(AppTheme.secondaryText)
+                            Text(
+                                L10n.text(
+                                    "settings.antigravity_not_installed",
+                                    fallback: "Install Antigravity CLI or a compatible desktop app.")
+                            )
+                            .font(.system(size: AppTheme.TypeSize.caption))
+                            .foregroundStyle(AppTheme.secondaryText)
                         }
                     }
                 }

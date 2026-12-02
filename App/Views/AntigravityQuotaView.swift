@@ -48,7 +48,7 @@ struct AntigravityQuotaView: View {
                 QuotaEmptyState(
                     isLoading: store.isLoading,
                     title: snapshot.modelAccessIsUnknown(for: group.id)
-                        ? L10n.text("antigravity.models.read_failed", fallback: "Model access unavailable")
+                        ? L10n.text("antigravity.models.read_failed", fallback: "Model access unconfirmed")
                         : L10n.text("empty.antigravity_failed", fallback: "Antigravity quota unavailable"),
                     detail: snapshot.modelStatusMessage(for: group.id)
                         ?? L10n.text(
@@ -109,7 +109,7 @@ struct AntigravityQuotaView: View {
                 ),
             detail: store.statusMessage
         ) {
-            Task { await store.refresh() }
+            Task { await store.userRefresh() }
         }
     }
 }

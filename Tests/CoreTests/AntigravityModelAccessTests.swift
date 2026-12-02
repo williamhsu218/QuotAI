@@ -14,6 +14,17 @@ private func status(_ models: String, tier: String? = "TEAMS_TIER_PRO", wrapper:
     return Data(json.utf8)
 }
 
+@Test("A CLI error or an unrelated JSON response does not deny model access")
+func rejectsInvalidCLIModelListing() {
+    for (status, command, turns) in [("ERROR", "models", 0), ("SUCCESS", "usage", 0), ("SUCCESS", "models", 1)] {
+        let report = Data(
+            #"{"status":"\#(status)","num_turns":\#(turns),"command":{"name":"\#(command)","data":{"models":[{"id":"gemini-4-hydrogen-high"}]}}}"#
+                .utf8)
+        let access = AntigravityModelAccessParser.cliAvailability(data: report)
+        #expect(access.thirdParty == .unknown && access.argon == .unknown)
+    }
+}
+
 @Test(
     "Account model configurations determine access, independent of quota and model version",
     arguments: ["claude-opus-5-5", "claude-sonnet-4-6", "gpt-oss-120b-medium"])
