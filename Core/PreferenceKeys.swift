@@ -49,7 +49,8 @@ public enum DefaultsKey {
 
 /// Automatic refresh intervals for Codex and Antigravity.
 public enum RefreshInterval {
-    public static let defaultSeconds: TimeInterval = 300
+    /// Codex defaults to 15 minutes, matching Antigravity; shorter intervals stay available as an explicit choice.
+    public static let defaultSeconds: TimeInterval = 900
     public static let antigravityDefaultSeconds: TimeInterval = 900
 
     /// The configured interval; unset, zero, negative or non-finite values

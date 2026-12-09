@@ -96,10 +96,11 @@ private struct WidgetProviderRings: View {
     @ViewBuilder
     private var logo: some View {
         if let image = WidgetProviderMarks.image(for: provider.providerID) {
-            let mark = Image(nsImage: image).renderingMode(provider.providerID == "codex" ? .template : .original)
+            let isMonochrome = WidgetProviderMarks.monochromeProviders.contains(provider.providerID)
+            let mark = Image(nsImage: image).renderingMode(isMonochrome ? .template : .original)
                 .resizable().interpolation(.high)
             if #available(macOS 15.0, *) {
-                mark.widgetAccentedRenderingMode(provider.providerID == "codex" ? nil : .fullColor)
+                mark.widgetAccentedRenderingMode(isMonochrome ? nil : .fullColor)
                     .scaledToFit().foregroundStyle(.primary)
             } else {
                 mark.scaledToFit().foregroundStyle(.primary)
@@ -136,6 +137,9 @@ private struct WidgetProviderRings: View {
 
 @MainActor
 private enum WidgetProviderMarks {
+    /// Marks drawn as templates so they follow the widget's text color.
+    static let monochromeProviders: Set<String> = ["codex", "antigravity"]
+
     static let images: [String: NSImage] = {
         var result: [String: NSImage] = [:]
         for (id, name) in [

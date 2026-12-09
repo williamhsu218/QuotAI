@@ -3,54 +3,21 @@ import Testing
 
 @testable import QuotAICore
 
-@Test("Antigravity CLI quota does not require a desktop runtime")
-func antigravityCLIPrecedesDesktopDiscovery() async throws {
-    let discoveryCalls = CallLog<Bool>()
-    let client = AntigravityQuotaClient(
-        discover: {
-            await discoveryCalls.append(true)
-            throw AntigravityQuotaClientError.notRunning
-        },
-        cli: { .preview })
-
-    let snapshot = try await client.fetch()
+@Test("Antigravity quota comes only from the CLI")
+func antigravityQuotaUsesCLIOnly() async throws {
+    let snapshot = try await AntigravityQuotaClient(cli: { .preview }).fetch()
     #expect(snapshot == .preview)
-    #expect(await discoveryCalls.values.isEmpty)
 }
 
-@Test("Antigravity uses desktop RPC only when the CLI is unavailable")
-func antigravityDesktopFallbackDoesNotMaskCLIErrors() async throws {
-    let cliFailure = LockedValue(AntigravityQuotaClientError.cliUnavailable)
-    let discoveryCalls = CallLog<Bool>()
-    let rpcCalls = CallLog<String>()
-    let runtime = AntigravityQuotaClient.Runtime(
-        processID: 1, host: "127.0.0.1", port: 10_000, scheme: "http", csrfToken: "fixture")
-    let client = AntigravityQuotaClient(
-        discover: {
-            await discoveryCalls.append(true)
-            return .localService([runtime])
-        },
-        isAlive: { _ in true },
-        rpc: { _, path, _ in
-            await rpcCalls.append(path)
-            return Data(
-                #"{"groups":[{"displayName":"Gemini","buckets":[{"bucketId":"gemini-5h","window":"5h","remainingFraction":0.42}]}]}"#
-                    .utf8)
-        },
-        cli: { throw cliFailure.value })
-
-    let fallback = try await client.fetch()
-    #expect(fallback.groups.first?.fiveHour?.remainingPercent == 42)
-
-    let failures: [AntigravityQuotaClientError] = [
-        .cliQueryFailed, .cliTimedOut, .cliAuthenticationRequired, .protocolChanged
-    ]
-    for error in failures {
-        cliFailure.value = error
-        await #expect(throws: error) { try await client.fetch() }
-    }
-    #expect(await discoveryCalls.values.count == 1)
-    #expect(await rpcCalls.values.count == 2)
+@Test(
+    "Every Antigravity CLI failure is reported as-is, with no local-service fallback",
+    arguments: [
+        AntigravityQuotaClientError.cliUnavailable, .cliQueryFailed, .cliTimedOut, .cliAuthenticationRequired,
+        .protocolChanged
+    ])
+func antigravityCLIFailuresAreNotMasked(error: AntigravityQuotaClientError) async {
+    let client = AntigravityQuotaClient(cli: { throw error })
+    await #expect(throws: error) { try await client.fetch() }
 }
 
 @Test("Antigravity caches CLI capability until the executable changes")
