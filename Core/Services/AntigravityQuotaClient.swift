@@ -9,6 +9,7 @@ enum AntigravityQuotaClientError: LocalizedError {
     case protocolChanged
     case cliUnavailable
     case cliTimedOut
+    case cliAuthenticationRequired
     case cliQueryFailed
 
     var errorDescription: String? {
@@ -42,6 +43,11 @@ enum AntigravityQuotaClientError: LocalizedError {
             L10n.text(
                 "error.antigravity.cli_timed_out",
                 fallback: "Antigravity CLI did not return quota in time. Try again shortly."
+            )
+        case .cliAuthenticationRequired:
+            L10n.text(
+                "error.antigravity.cli_authentication_required",
+                fallback: "Sign in to Antigravity CLI, then refresh manually."
             )
         case .cliQueryFailed:
             L10n.text(
@@ -381,12 +387,21 @@ enum AntigravityCLI {
                     arguments: [
                         "--settings", #"{"disableSlashCommands":false}"#, "--print-timeout", "28s",
                         "--log-file", "agy.log", "--output-format", "json", "-p", "/usage"
-                    ], timeout: usageTimeout, outputLimit: 1_048_576, on: queue)
+                    ], timeout: usageTimeout, outputLimit: 1_048_576, captureDiagnostics: true, on: queue)
             } catch ProcessIO.CaptureError.timedOut {
                 try Task.checkCancellation()
                 throw AntigravityQuotaClientError.cliTimedOut
+            } catch ProcessIO.CaptureError.unsuccessfulExit(let output, let diagnostics) {
+                try Task.checkCancellation()
+                if requiresSignIn(output: output, diagnostics: diagnostics) {
+                    throw AntigravityQuotaClientError.cliAuthenticationRequired
+                }
+                throw AntigravityQuotaClientError.cliQueryFailed
             }
             try Task.checkCancellation()
+            if requiresSignIn(output: quota) {
+                throw AntigravityQuotaClientError.cliAuthenticationRequired
+            }
             return try AntigravityQuotaParser.parseCLIReport(quota, modelList: nil)
         } catch ProcessIO.CaptureError.oversizedOutput {
             throw AntigravityQuotaClientError.protocolChanged
@@ -396,6 +411,23 @@ enum AntigravityCLI {
         } catch is AntigravityQuotaParserError {
             throw AntigravityQuotaClientError.protocolChanged
         }
+    }
+
+    private struct HeadlessFailure: Decodable {
+        let status: String
+        let error: String
+    }
+
+    private static func requiresSignIn(output: Data, diagnostics: Data = Data()) -> Bool {
+        let message = "authentication required"
+        if String(decoding: diagnostics, as: UTF8.self).range(of: message, options: .caseInsensitive) != nil {
+            return true
+        }
+        guard let failure = try? JSONDecoder().decode(HeadlessFailure.self, from: output), failure.status == "ERROR"
+        else {
+            return false
+        }
+        return failure.error.range(of: message, options: .caseInsensitive) != nil
     }
 
     static func fetchModelAccess(

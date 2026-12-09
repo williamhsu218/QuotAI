@@ -25,6 +25,8 @@ QuotAI 是菜单栏 App，不显示 Dock 图标。安装后打开菜单栏图标
 | Antigravity | 安装并登录 Antigravity CLI 1.5.13 或更新版本即可读取额度。兼容的旧桌面端可在运行时提供额度。模型额度按账号权限和实际额度池显示。 |
 | Claude Code | 已安装并登录 Pro/Max 订阅的 Claude CLI，在设置中启用，然后点击刷新 |
 
+在「设置 → 通用 → 刷新与调度」可将 Antigravity 设为「仅手动刷新」。
+
 缺失数据不会显示成 0。Claude Code 的刷新按钮执行一次官方 CLI `/usage`，无需等待进行中的会话回调；
 查询期间可取消，20 秒超时。启动时载入额度缓存，默认仅手动查询；可在“功能”设置中选择 15/30/60 分钟的低频查询，不生成模型回复。
 首次启用与启动时读取官方 CLI 的套餐名称，之后随手动刷新更新；仅缓存套餐标识，不保存账号资料。
@@ -55,7 +57,7 @@ Claude CLI 登录成功但未返回订阅额度时，请检查 CLI 的网络连�
 | [开发与验证](docs/development.md) | 源码结构、构建、测试、预览、打包及本地文件保留规则 |
 | [数据来源与隐私](docs/data-sources.md) | 三个来源的读取链路、统计口径、缓存与数据缺失处理 |
 | [界面设计规范](docs/design.md) | 材质、控件、颜色、图标和界面验收边界 |
-| [3.0.13 版本说明](Design/release-notes-3.0.13.md) | 本次版本变更 |
+| [3.0.14 版本说明](Design/release-notes-3.0.14.md) | 本次版本变更 |
 
 `Design/` 保留有效图标主稿和当前版本说明；旧设计过程、旧 QA 由 Git 历史保存，
 旧版本说明见 [GitHub Releases](https://github.com/williamhsu218/QuotAI/releases)。

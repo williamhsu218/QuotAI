@@ -10,7 +10,7 @@ enum ProcessIO {
         case timedOut
         case invalidOutput
         case oversizedOutput
-        case unsuccessfulExit
+        case unsuccessfulExit(standardOutput: Data, diagnostics: Data)
     }
 
     static func run<T: Sendable>(
@@ -26,7 +26,8 @@ enum ProcessIO {
 
     static func capture(
         executable: URL, arguments: [String], environment: [String: String]? = nil,
-        timeout: TimeInterval, outputLimit: Int, acceptedExitCodes: [Int32] = [0], on queue: DispatchQueue
+        timeout: TimeInterval, outputLimit: Int, acceptedExitCodes: [Int32] = [0],
+        captureDiagnostics: Bool = false, on queue: DispatchQueue
     ) async throws -> Data {
         let control = ProcessControl()
         return try await withTaskCancellationHandler {
@@ -40,24 +41,35 @@ enum ProcessIO {
 
                 let process = Process()
                 let output = Pipe()
+                let diagnostics = captureDiagnostics ? Pipe() : nil
                 process.executableURL = executable
                 process.currentDirectoryURL = directory
                 process.arguments = arguments
                 if let environment { process.environment = environment }
                 process.standardInput = FileHandle.nullDevice
                 process.standardOutput = output
-                process.standardError = FileHandle.nullDevice
+                if let diagnostics {
+                    process.standardError = diagnostics
+                } else {
+                    process.standardError = FileHandle.nullDevice
+                }
                 try control.launch(process)
                 try? output.fileHandleForWriting.close()
+                try? diagnostics?.fileHandleForWriting.close()
                 defer {
                     control.stop()
                     try? output.fileHandleForReading.close()
+                    try? diagnostics?.fileHandleForReading.close()
                 }
-                let data = try readOutput(
-                    from: output.fileHandleForReading, process: process, control: control,
+                let result = try readOutput(
+                    from: output.fileHandleForReading, diagnostics: diagnostics?.fileHandleForReading,
+                    process: process, control: control,
                     timeout: timeout, outputLimit: outputLimit)
-                guard acceptedExitCodes.contains(process.terminationStatus) else { throw CaptureError.unsuccessfulExit }
-                return data
+                guard acceptedExitCodes.contains(process.terminationStatus) else {
+                    throw CaptureError.unsuccessfulExit(
+                        standardOutput: captureDiagnostics ? result.output : Data(), diagnostics: result.diagnostics)
+                }
+                return result.output
             }
         } onCancel: {
             control.cancel()
@@ -65,30 +77,46 @@ enum ProcessIO {
     }
 
     private static func readOutput(
-        from output: FileHandle, process: Process, control: ProcessControl,
+        from output: FileHandle, diagnostics: FileHandle?, process: Process, control: ProcessControl,
         timeout: TimeInterval, outputLimit: Int
-    ) throws -> Data {
+    ) throws -> (output: Data, diagnostics: Data) {
         let deadline = ProcessInfo.processInfo.systemUptime + timeout
-        var data = Data()
+        let diagnosticsLimit = 16_384
+        var outputData = Data()
+        var diagnosticData = Data()
         var buffer = [UInt8](repeating: 0, count: 16_384)
-        while true {
+        let events = Int16(POLLIN | POLLHUP)
+        var descriptors = [
+            pollfd(fd: output.fileDescriptor, events: events, revents: 0),
+            pollfd(fd: diagnostics?.fileDescriptor ?? -1, events: events, revents: 0)
+        ]
+        let descriptorCount = nfds_t(descriptors.count)
+        while descriptors.contains(where: { $0.fd >= 0 }) {
             try control.checkCancellation()
             guard ProcessInfo.processInfo.systemUptime < deadline else { throw CaptureError.timedOut }
-            var descriptor = pollfd(fd: output.fileDescriptor, events: Int16(POLLIN | POLLHUP), revents: 0)
-            let ready = Darwin.poll(&descriptor, 1, 100)
+            let ready = Darwin.poll(&descriptors, descriptorCount, 100)
             if ready < 0 {
                 if errno == EINTR { continue }
                 throw CaptureError.invalidOutput
             }
-            if ready == 0 { continue }
-            let count = Darwin.read(descriptor.fd, &buffer, buffer.count)
-            if count < 0 {
-                if errno == EINTR { continue }
-                throw CaptureError.invalidOutput
+            for index in descriptors.indices where descriptors[index].revents != 0 {
+                let count = Darwin.read(descriptors[index].fd, &buffer, buffer.count)
+                if count < 0 {
+                    if errno == EINTR { continue }
+                    throw CaptureError.invalidOutput
+                }
+                if count == 0 {
+                    descriptors[index].fd = -1
+                } else if index == 0 {
+                    guard count <= outputLimit - outputData.count else { throw CaptureError.oversizedOutput }
+                    outputData.append(contentsOf: buffer.prefix(count))
+                } else {
+                    // Drain stderr without mixing it into stdout or keeping a full diagnostic log.
+                    diagnosticData.append(contentsOf: buffer.prefix(count))
+                    let excess = diagnosticData.count - diagnosticsLimit
+                    if excess > 0 { diagnosticData.removeFirst(excess) }
+                }
             }
-            if count == 0 { break }
-            guard count <= outputLimit - data.count else { throw CaptureError.oversizedOutput }
-            data.append(contentsOf: buffer.prefix(count))
         }
         while process.isRunning {
             try control.checkCancellation()
@@ -96,7 +124,7 @@ enum ProcessIO {
             usleep(10_000)
         }
         try control.checkCancellation()
-        return data
+        return (outputData, diagnosticData)
     }
 }
 

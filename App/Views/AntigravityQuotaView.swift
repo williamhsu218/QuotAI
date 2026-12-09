@@ -96,18 +96,27 @@ struct AntigravityQuotaView: View {
     }
 
     private var emptyState: some View {
-        QuotaEmptyState(
+        let waitingForManualRefresh = store.phase == .idle && store.isManualRefreshOnly
+        let title =
+            switch store.phase {
+            case .loading:
+                L10n.text("empty.antigravity_loading", fallback: "Reading Antigravity quota…")
+            case .idle where waitingForManualRefresh:
+                L10n.text("status.antigravity.manual_waiting", fallback: "Waiting for manual refresh")
+            default:
+                L10n.text("empty.antigravity_failed", fallback: "Antigravity quota unavailable")
+            }
+        return QuotaEmptyState(
             isLoading: store.isLoading,
-            title: store.isLoading
+            title: title,
+            detail: waitingForManualRefresh
                 ? L10n.text(
-                    "empty.antigravity_loading",
-                    fallback: "Reading Antigravity quota…"
-                )
-                : L10n.text(
-                    "empty.antigravity_failed",
-                    fallback: "Antigravity quota unavailable"
-                ),
-            detail: store.statusMessage
+                    "empty.antigravity_manual_detail", fallback: "Sign in to Antigravity, then refresh to read quota.")
+                : store.statusMessage,
+            actionTitle: waitingForManualRefresh
+                ? L10n.text("action.refresh", fallback: "Refresh")
+                : L10n.text("action.retry", fallback: "Retry"),
+            isWarning: !waitingForManualRefresh
         ) {
             Task { await store.userRefresh() }
         }

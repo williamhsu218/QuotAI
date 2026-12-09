@@ -15,6 +15,7 @@ Codex 额度、套餐名称与 Token 用量仅缓存在本机 Application Suppor
 
 QuotAI 优先使用已登录的 Antigravity CLI 1.5.13 或更新版本。仅安装 CLI 即可启用，面板底部显示 `CLI`。
 QuotAI 在临时目录运行内置命令 `agy -p /usage --output-format json`，只接受零轮次、零 Token 的结构化额度报告。
+CLI 明确提示需要登录时，QuotAI 暂停本次运行中的自动查询。请在 Antigravity CLI 登录后手动刷新，成功后按所选模式继续。
 显示的额度归 CLI 当前账号。若要与桌面端对照，请确认两端登录的是同一个账号。
 [Antigravity CLI 官方用法](https://antigravity.google/docs/cli/headless/) / [Google 的零模型额度说明](https://antigravity.google/docs/changelog?tab=cli#rel-cli-1.1.11)
 
@@ -128,7 +129,8 @@ Antigravity 本机请求使用临时 URLSession，绕过代理且不持久化 Co
 `127.0.0.1` / `[::1]` 监听端口，拒绝重定向，响应上限为 1 MiB。自签名 TLS 兼容仅限这两个
 回环地址，外部服务的证书校验保持系统默认。成功端点及运行时令牌仅驻留内存；进程退出或请求失败时重新探测。
 Codex、Antigravity 与 Claude Code 分别保存自动查询间隔。Antigravity 默认每 15 分钟，自动轮询间隔至少为 15 分钟。
-修改间隔时，对应来源会重新计时。手动刷新可单独触发，Codex 和 Antigravity 的在途请求继续按原有超时与数据规则完成。
+在「设置 → 通用 → 刷新与调度」将 Antigravity 设为「仅手动刷新」后，启动和定时任务都不会读取 Antigravity 额度，切换时会取消在途自动查询。
+点击额度面板的刷新按钮或设置中的「立即刷新」即可主动查询。刷新间隔的改动会让对应的自动查询重新计时。
 
 
 ## 可选功能的本机数据

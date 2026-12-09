@@ -42,7 +42,10 @@ func antigravityDesktopFallbackDoesNotMaskCLIErrors() async throws {
     let fallback = try await client.fetch()
     #expect(fallback.groups.first?.fiveHour?.remainingPercent == 42)
 
-    for error in [AntigravityQuotaClientError.cliQueryFailed, .cliTimedOut, .protocolChanged] {
+    let failures: [AntigravityQuotaClientError] = [
+        .cliQueryFailed, .cliTimedOut, .cliAuthenticationRequired, .protocolChanged
+    ]
+    for error in failures {
         cliFailure.value = error
         await #expect(throws: error) { try await client.fetch() }
     }
