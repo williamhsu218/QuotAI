@@ -108,6 +108,7 @@ func antigravityCLIReadsQuotaIndependently() async throws {
           --version) printf '1.5.13\n'; exit 0 ;;
           --settings)
             [ "$3" = "--print-timeout" ] && [ "$4" = "28s" ] || exit 2
+            printf 'Reading quota diagnostic\n' >&2
             /bin/cat "$fixture_dir/quota.output" ;;
           models|--output-format) : > "$fixture_dir/models.called"; exit 2 ;;
           *) exit 2 ;;
@@ -120,6 +121,42 @@ func antigravityCLIReadsQuotaIndependently() async throws {
     #expect(snapshot.panelGroups.map(\.id) == ["gemini", "gemini-argon-wtu", "3p"])
     #expect(snapshot.argonAvailability == .unknown && snapshot.thirdPartyAvailability == .unknown)
     #expect(!FileManager.default.fileExists(atPath: directory.appendingPathComponent("models.called").path))
+}
+
+@Test(
+    "Antigravity distinguishes sign-in errors from other command failures",
+    arguments: [
+        (1, "", "Authentication required", AntigravityQuotaClientError.cliAuthenticationRequired),
+        (1, #"{"status":"ERROR","error":"Authentication required"}"#, "", .cliAuthenticationRequired),
+        (0, #"{"status":"ERROR","error":"Authentication required"}"#, "", .cliAuthenticationRequired),
+        (1, "", "Unable to reach service", .cliQueryFailed)
+    ])
+func antigravityCLIReportsSignInRequirement(
+    exitStatus: Int, output: String, diagnostic: String, expected: AntigravityQuotaClientError
+) async throws {
+    let directory = try TemporaryDirectory()
+    defer { directory.remove() }
+    try output.write(to: directory.file("stdout"), atomically: true, encoding: .utf8)
+    // A large preceding diagnostic must not block stdout or hide the final login error.
+    var diagnostics = Data(repeating: 65, count: 128 * 1024)
+    diagnostics.append(contentsOf: "\n\(diagnostic)\n".utf8)
+    try diagnostics.write(to: directory.file("stderr"))
+    let executable = directory.file("agy")
+    let script = #"""
+        #!/bin/sh
+        case "$1" in
+          --version) printf '1.5.13\n' ;;
+          --settings)
+            /bin/cat "${0%/*}/stderr" >&2
+            /bin/cat "${0%/*}/stdout"
+            exit \#(exitStatus) ;;
+          *) exit 2 ;;
+        esac
+        """#
+    try script.write(to: executable, atomically: true, encoding: .utf8)
+    try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
+
+    await #expect(throws: expected) { try await AntigravityCLI.fetch(executable: executable) }
 }
 
 @Test("Antigravity CLI reports a distinct error when the quota read times out")

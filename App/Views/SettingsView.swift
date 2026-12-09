@@ -80,6 +80,7 @@ struct SettingsView: View {
     @AppStorage(DefaultsKey.refreshInterval) private var codexRefreshInterval = RefreshInterval.defaultSeconds
     @AppStorage(DefaultsKey.antigravityRefreshInterval)
     private var antigravityRefreshInterval = RefreshInterval.antigravityDefaultSeconds
+    @AppStorage(DefaultsKey.antigravityManualRefreshOnly) private var antigravityManualRefreshOnly = false
     @AppStorage(DefaultsKey.claudeAutoRefresh) private var claudeRefreshInterval = 0
     @AppStorage(DefaultsKey.codexBinaryPath) private var codexBinaryPath = ""
     @AppStorage(DefaultsKey.menuBarProvider)
@@ -128,10 +129,17 @@ struct SettingsView: View {
         RefreshInterval.normalizedAntigravity(antigravityRefreshInterval)
     }
 
+    private var selectedAntigravityRefreshInterval: TimeInterval {
+        antigravityManualRefreshOnly ? 0 : effectiveAntigravityRefreshInterval
+    }
+
     private var antigravityRefreshSelection: Binding<TimeInterval> {
         Binding(
-            get: { effectiveAntigravityRefreshInterval },
-            set: { antigravityRefreshInterval = $0 }
+            get: { selectedAntigravityRefreshInterval },
+            set: { interval in
+                if interval > 0 { antigravityRefreshInterval = interval }
+                antigravityManualRefreshOnly = interval == 0
+            }
         )
     }
 
@@ -172,7 +180,7 @@ struct SettingsView: View {
         .onChange(of: codexRefreshInterval) {
             store.rescheduleRefresh()
         }
-        .onChange(of: effectiveAntigravityRefreshInterval) {
+        .onChange(of: selectedAntigravityRefreshInterval) {
             antigravityStore.rescheduleRefresh()
         }
         .onChange(of: claudeRefreshInterval) {
@@ -246,6 +254,7 @@ struct SettingsView: View {
                     }
 
                     refreshIntervalPicker(for: .antigravity, selection: antigravityRefreshSelection) {
+                        Text(L10n.text("settings.antigravity_manual_refresh", fallback: "Manual only")).tag(0.0)
                         Text(L10n.text("settings.every_15_minutes", fallback: "Every 15 minutes")).tag(900.0)
                         Text(L10n.text("settings.every_30_minutes", fallback: "Every 30 minutes")).tag(1_800.0)
                         Text(L10n.text("settings.every_hour", fallback: "Every hour")).tag(3_600.0)

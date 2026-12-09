@@ -14,6 +14,7 @@ final class AntigravityUsageStore: QuotaProviderStore {
     private(set) var phase: Phase = .idle
     private(set) var isEnabled = false
     private(set) var isInstalled: Bool
+    private(set) var isManualRefreshOnly: Bool
 
     @ObservationIgnored private let fetchSnapshot: @Sendable () async throws -> AntigravityQuotaSnapshot
     @ObservationIgnored private let fetchCLIModelAccess: @Sendable () async throws -> ModelAccess
@@ -28,11 +29,13 @@ final class AntigravityUsageStore: QuotaProviderStore {
         tick: { [weak self] in Task { await self?.refresh() } }
     )
     @ObservationIgnored private var generation: UInt64 = 0
+    @ObservationIgnored private var quotaRefresh: (task: Task<Void, Never>, isManual: Bool)?
+    @ObservationIgnored private var awaitingCLISignIn = false
     @ObservationIgnored private var cliScope: CLIQuotaScope?
     @ObservationIgnored private var cliQuota: AntigravityQuotaSnapshot?
     @ObservationIgnored private var cliModelAccess = MetadataCache<ModelAccess>()
     @ObservationIgnored private var cliSubscription = MetadataCache<SubscriptionPlan>()
-    @ObservationIgnored private var cliMetadataTask: Task<Void, Never>?
+    @ObservationIgnored private var cliMetadataTask: (task: Task<Void, Never>, isManual: Bool)?
     @ObservationIgnored private let previewMode: Bool
     @ObservationIgnored private let detectInstallation: @Sendable () -> Bool
     @ObservationIgnored private let logger = Logger(
@@ -75,6 +78,7 @@ final class AntigravityUsageStore: QuotaProviderStore {
         self.metadataNow = metadataNow
         self.detectInstallation = installationDetector
         self.isInstalled = previewMode || installationDetector()
+        self.isManualRefreshOnly = defaults.bool(forKey: DefaultsKey.antigravityManualRefreshOnly)
         if previewMode {
             snapshot = previewFailure == nil ? previewSnapshot ?? .preview : nil
             phase = previewFailure.map(Phase.failed) ?? .ready
@@ -89,16 +93,14 @@ final class AntigravityUsageStore: QuotaProviderStore {
 
     /// Manual and periodic refreshes use the same live quota source.
     func userRefresh() async {
-        reloadInstallation()
-        guard isInstalled else { return }
-        await refresh(forceMetadataRefresh: true)
+        await refresh(manual: true)
     }
 
     func reloadInstallation() {
         guard !previewMode else { return }
         let detected = detectInstallation()
         guard detected != isInstalled else { return }
-        generation &+= 1
+        cancelQuotaRefresh()
         resetCLIMetadata()
         isInstalled = detected
         snapshot = nil
@@ -116,6 +118,10 @@ final class AntigravityUsageStore: QuotaProviderStore {
         }
         switch phase {
         case .idle:
+            if awaitingCLISignIn { return AntigravityQuotaClientError.cliAuthenticationRequired.localizedDescription }
+            if isManualRefreshOnly {
+                return L10n.text("status.antigravity.manual_waiting", fallback: "Waiting for manual refresh")
+            }
             return L10n.text("status.waiting", fallback: "Waiting to refresh")
         case .loading:
             return L10n.text("status.refreshing", fallback: "Refreshing")
@@ -132,21 +138,37 @@ final class AntigravityUsageStore: QuotaProviderStore {
     func start() {
         guard !previewMode else { return }
         reloadInstallation()
+        isManualRefreshOnly = defaults.bool(forKey: DefaultsKey.antigravityManualRefreshOnly)
         isEnabled = true
-        guard !refreshScheduler.isRunning else { return }
+        guard automaticRefreshAllowed, !refreshScheduler.isRunning else { return }
         logger.info("Starting Antigravity quota refresh loop")
         Task { [weak self] in await self?.refresh() }
         refreshScheduler.start()
     }
 
     func rescheduleRefresh() {
-        guard !previewMode, isEnabled else { return }
-        refreshScheduler.reschedule()
+        guard !previewMode else { return }
+        isManualRefreshOnly = defaults.bool(forKey: DefaultsKey.antigravityManualRefreshOnly)
+        guard isEnabled else { return }
+        if isManualRefreshOnly {
+            refreshScheduler.stop()
+            if let quotaRefresh, !quotaRefresh.isManual {
+                cancelQuotaRefresh()
+                phase = snapshot == nil ? .idle : .ready
+            }
+            if let cliMetadataTask, !cliMetadataTask.isManual {
+                cliMetadataTask.task.cancel()
+                self.cliMetadataTask = nil
+            }
+        } else if automaticRefreshAllowed {
+            refreshScheduler.reschedule()
+            refreshScheduler.start()
+        }
     }
 
     func stop() {
         guard !previewMode else { return }
-        generation &+= 1
+        cancelQuotaRefresh()
         isEnabled = false
         refreshScheduler.stop()
         resetCLIMetadata()
@@ -156,21 +178,55 @@ final class AntigravityUsageStore: QuotaProviderStore {
     }
 
     func refresh() async {
-        await refresh(forceMetadataRefresh: false)
+        await refresh(manual: false)
     }
 
-    private func refresh(forceMetadataRefresh: Bool) async {
-        guard !previewMode else { return }
+    private var automaticRefreshAllowed: Bool {
+        !awaitingCLISignIn && !defaults.bool(forKey: DefaultsKey.antigravityManualRefreshOnly)
+    }
+
+    private func refresh(manual: Bool) async {
+        guard !previewMode, !Task.isCancelled, manual || automaticRefreshAllowed else { return }
         reloadInstallation()
-        guard isEnabled, isInstalled, !isLoading else { return }
-        logger.info("Refreshing Antigravity quota snapshot")
+        guard isEnabled, isInstalled, quotaRefresh == nil else { return }
+        let previousPhase = phase
         phase = .loading
         let expectedGeneration = generation
+        let task = Task {
+            await loadQuota(manual: manual, expectedGeneration: expectedGeneration)
+            guard generation == expectedGeneration else { return }
+            quotaRefresh = nil
+            if phase == .loading { phase = previousPhase }
+        }
+        quotaRefresh = (task, manual)
+        await withTaskCancellationHandler {
+            await task.value
+        } onCancel: {
+            task.cancel()
+        }
+    }
+
+    private func loadQuota(manual: Bool, expectedGeneration: UInt64) async {
+        guard !Task.isCancelled, manual || automaticRefreshAllowed else { return }
+        logger.info("Refreshing Antigravity quota snapshot")
         let startingExecutable = cliExecutableIdentity()
+        let result: Result<AntigravityQuotaSnapshot, any Error>
         do {
-            let refreshedSnapshot = try await fetchSnapshot()
-            reloadInstallation()
-            guard isEnabled, isInstalled, generation == expectedGeneration else { return }
+            result = .success(try await fetchSnapshot())
+        } catch is CancellationError {
+            return
+        } catch {
+            result = .failure(error)
+        }
+        guard !Task.isCancelled, manual || automaticRefreshAllowed else { return }
+        reloadInstallation()
+        guard isEnabled, isInstalled, generation == expectedGeneration else { return }
+        switch result {
+        case .success(let refreshedSnapshot):
+            if awaitingCLISignIn {
+                awaitingCLISignIn = false
+                if automaticRefreshAllowed { refreshScheduler.start() }
+            }
             if refreshedSnapshot.source == .cli {
                 let executable = cliExecutableIdentity()
                 if executable == startingExecutable {
@@ -179,7 +235,7 @@ final class AntigravityUsageStore: QuotaProviderStore {
                     cliScope = scope
                     cliQuota = refreshedSnapshot
                     publishCLIQuota(at: metadataNow())
-                    scheduleCLIMetadata(force: forceMetadataRefresh, scope: scope)
+                    scheduleCLIMetadata(manual: manual, scope: scope)
                 } else {
                     resetCLIMetadata()
                     snapshot = refreshedSnapshot
@@ -190,9 +246,11 @@ final class AntigravityUsageStore: QuotaProviderStore {
                 refreshedSnapshot.reconcileUnavailableSelections(in: defaults)
             }
             phase = .ready
-        } catch {
-            reloadInstallation()
-            guard isEnabled, isInstalled, generation == expectedGeneration else { return }
+        case .failure(let error):
+            if case .cliAuthenticationRequired? = error as? AntigravityQuotaClientError {
+                awaitingCLISignIn = true
+                refreshScheduler.stop()
+            }
             resetCLIMetadata()
             // Antigravity quota is deliberately not cached or retained on a
             // failed refresh. Unavailable must never look like a zero balance.
@@ -202,6 +260,12 @@ final class AntigravityUsageStore: QuotaProviderStore {
                 "Antigravity quota refresh failed: \(String(describing: type(of: error)), privacy: .public)"
             )
         }
+    }
+
+    private func cancelQuotaRefresh() {
+        generation &+= 1
+        quotaRefresh?.task.cancel()
+        quotaRefresh = nil
     }
 
     private func publishCLIQuota(at now: Date) {
@@ -216,17 +280,20 @@ final class AntigravityUsageStore: QuotaProviderStore {
         // from a separate command and must not rewrite a saved pool choice.
     }
 
-    private func scheduleCLIMetadata(force: Bool, scope: CLIQuotaScope) {
+    private func scheduleCLIMetadata(manual: Bool, scope: CLIQuotaScope) {
         guard cliMetadataTask == nil, let quota = cliQuota else { return }
         let now = metadataNow()
         let needsModels =
             (quota.thirdPartyAvailability == .unknown || quota.argonAvailability == .unknown)
-            && (force || now >= cliModelAccess.nextQuery)
-        let needsPlan = quota.subscriptionPlan == nil && (force || now >= cliSubscription.nextQuery)
+            && (manual || now >= cliModelAccess.nextQuery)
+        let needsPlan = quota.subscriptionPlan == nil && (manual || now >= cliSubscription.nextQuery)
         guard needsModels || needsPlan else { return }
         let fetchModels = fetchCLIModelAccess
         let fetchPlan = fetchCLISubscriptionPlan
-        cliMetadataTask = Task { [weak self] in
+        let task = Task { [weak self] in
+            guard let self else { return }
+            defer { if !Task.isCancelled { self.cliMetadataTask = nil } }
+            guard !Task.isCancelled, manual || self.automaticRefreshAllowed else { return }
             await withTaskGroup(of: MetadataResult.self) { group in
                 if needsModels {
                     group.addTask {
@@ -239,7 +306,9 @@ final class AntigravityUsageStore: QuotaProviderStore {
                     }
                 }
                 for await result in group {
-                    guard !Task.isCancelled, let self, self.cliScope == scope else { continue }
+                    guard !Task.isCancelled, self.cliScope == scope, manual || self.automaticRefreshAllowed else {
+                        continue
+                    }
                     if self.cliExecutableIdentity() != scope.executable {
                         self.snapshot = self.cliQuota
                         self.resetCLIMetadata()
@@ -248,9 +317,8 @@ final class AntigravityUsageStore: QuotaProviderStore {
                     self.applyCLIMetadata(result, at: self.metadataNow())
                 }
             }
-            guard !Task.isCancelled else { return }
-            self?.cliMetadataTask = nil
         }
+        cliMetadataTask = (task, manual)
     }
 
     private func applyCLIMetadata(_ result: MetadataResult, at now: Date) {
@@ -264,7 +332,7 @@ final class AntigravityUsageStore: QuotaProviderStore {
     }
 
     private func resetCLIMetadata() {
-        cliMetadataTask?.cancel()
+        cliMetadataTask?.task.cancel()
         cliMetadataTask = nil
         cliScope = nil
         cliQuota = nil

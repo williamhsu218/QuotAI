@@ -32,6 +32,124 @@ struct AntigravityUsageStoreTests {
         #expect(store.snapshot == .preview)
     }
 
+    @Test("Manual-only mode skips startup and timer refreshes while keeping explicit refresh available")
+    func manualOnlyRefresh() async throws {
+        let defaults = try IsolatedDefaults()
+        defer { defaults.remove() }
+        defaults.defaults.set(true, forKey: DefaultsKey.antigravityManualRefreshOnly)
+        defaults.defaults.set(1_800.0, forKey: DefaultsKey.antigravityRefreshInterval)
+        let calls = CallLog<Bool>()
+        let store = AntigravityUsageStore(
+            defaults: defaults.defaults,
+            fetchSnapshot: {
+                await calls.append(true)
+                return .preview
+            },
+            installationDetector: { true }
+        )
+        store.start()
+        defer { store.stop() }
+
+        await store.refresh()
+        #expect(store.isEnabled && store.isManualRefreshOnly)
+        #expect(store.phase == .idle && store.snapshot == nil)
+        #expect(await calls.values.isEmpty)
+
+        await store.userRefresh()
+        await store.refresh()
+        #expect(store.phase == .ready && store.snapshot == .preview)
+        #expect(await calls.values.count == 1)
+
+        defaults.defaults.set(false, forKey: DefaultsKey.antigravityManualRefreshOnly)
+        store.rescheduleRefresh()
+        #expect(!store.isManualRefreshOnly)
+        #expect(RefreshInterval.antigravitySeconds(in: defaults.defaults) == 1_800)
+        await store.refresh()
+        #expect(await calls.values.count == 2)
+    }
+
+    @Test("Changing to manual-only cancels an automatic quota request and ignores its late response")
+    func manualModeCancelsAutomaticQuotaRefresh() async throws {
+        let defaults = try IsolatedDefaults()
+        defer { defaults.remove() }
+        defaults.defaults.set(true, forKey: DefaultsKey.antigravityManualRefreshOnly)
+        let gate = Gate()
+        let started = CallLog<Bool>()
+        let cancelled = LockedValue(false)
+        let late = AntigravityQuotaSnapshot(fetchedAt: .distantPast, groups: AntigravityQuotaSnapshot.preview.groups)
+        let responses = Responses([.success(late), .success(.preview)])
+        let store = AntigravityUsageStore(
+            defaults: defaults.defaults,
+            fetchSnapshot: {
+                let result = try await responses.next()
+                if result.fetchedAt == .distantPast {
+                    await withTaskCancellationHandler {
+                        await started.append(true)
+                        await gate.wait()
+                    } onCancel: {
+                        cancelled.value = true
+                    }
+                }
+                return result
+            },
+            installationDetector: { true }
+        )
+        store.start()
+        defer { store.stop() }
+        defaults.defaults.set(false, forKey: DefaultsKey.antigravityManualRefreshOnly)
+        store.rescheduleRefresh()
+        let automatic = Task { await store.refresh() }
+        try await waitUntil("the automatic query starts") { await started.values == [true] }
+
+        defaults.defaults.set(true, forKey: DefaultsKey.antigravityManualRefreshOnly)
+        store.rescheduleRefresh()
+        #expect(cancelled.value)
+        #expect(store.phase == .idle)
+        await store.userRefresh()
+        await gate.open()
+        await automatic.value
+        #expect(store.snapshot == .preview && store.phase == .ready)
+    }
+
+    @Test("CLI sign-in failure pauses automatic retries until a manual refresh succeeds")
+    func loginFailurePausesAutomaticRefresh() async throws {
+        let defaults = try IsolatedDefaults()
+        defer { defaults.remove() }
+        let calls = CallLog<Bool>()
+        let responses = Responses([
+            .failure(AntigravityQuotaClientError.cliAuthenticationRequired),
+            .failure(AntigravityQuotaClientError.cliTimedOut),
+            .success(.preview),
+            .success(.preview)
+        ])
+        let store = AntigravityUsageStore(
+            defaults: defaults.defaults,
+            fetchSnapshot: {
+                await calls.append(true)
+                return try await responses.next()
+            },
+            installationDetector: { true }
+        )
+        store.start()
+        defer { store.stop() }
+
+        let signInMessage = AntigravityQuotaClientError.cliAuthenticationRequired.localizedDescription
+        try await waitUntil("the sign-in requirement appears") { store.phase == .failed(signInMessage) }
+        store.rescheduleRefresh()
+        await store.refresh()
+        #expect(store.snapshot == nil)
+        #expect(await calls.values.count == 1)
+
+        await store.userRefresh()
+        await store.refresh()
+        #expect(await calls.values.count == 2)
+
+        await store.userRefresh()
+        await store.refresh()
+        #expect(store.phase == .ready && store.snapshot == .preview)
+        #expect(await calls.values.count == 4)
+    }
+
     @Test("A failed refresh clears the snapshot so unavailable never looks like zero")
     func failureClearsSnapshot() async throws {
         let defaults = try IsolatedDefaults()
@@ -58,10 +176,12 @@ struct AntigravityUsageStoreTests {
         let defaults = try IsolatedDefaults()
         defer { defaults.remove() }
         let gate = Gate()
+        let started = LockedValue(false)
         let finished = CallLog<Bool>()
         let store = AntigravityUsageStore(
             defaults: defaults.defaults,
             fetchSnapshot: {
+                started.value = true
                 await gate.wait()
                 await finished.append(true)
                 return .preview
@@ -69,7 +189,7 @@ struct AntigravityUsageStoreTests {
             installationDetector: { true }
         )
         store.start()
-        try await waitUntil("the refresh is in flight") { store.isLoading }
+        try await waitUntil("the refresh is in flight") { started.value }
 
         store.stop()
         #expect(!store.isEnabled && store.phase == .idle && store.snapshot == nil)
@@ -185,8 +305,8 @@ struct AntigravityUsageStoreTests {
         }
     }
 
-    @Test("Stopping cancels an in-flight CLI subscription plan probe")
-    func stopRejectsLateCLISubscriptionPlan() async throws {
+    @Test("Stopping or entering manual mode cancels an automatic CLI plan probe", arguments: [false, true])
+    func cancelAutomaticCLISubscriptionPlan(enterManualMode: Bool) async throws {
         let defaults = try IsolatedDefaults()
         defer { defaults.remove() }
         let cliSnapshot = AntigravityQuotaSnapshot(
@@ -194,30 +314,46 @@ struct AntigravityUsageStoreTests {
             groups: AntigravityQuotaSnapshot.preview.groups,
             subscriptionPlan: nil,
             thirdPartyAvailability: .available,
+            argonAvailability: .unavailable,
             source: .cli
         )
         let planGate = Gate()
+        let planStarted = LockedValue(false)
+        let planCancelled = LockedValue(false)
         let planReturned = CallLog<Bool>()
         let store = AntigravityUsageStore(
             defaults: defaults.defaults,
             fetchSnapshot: { cliSnapshot },
             fetchCLIModelAccess: { (.available, .unknown) },
             fetchCLISubscriptionPlan: {
-                await planGate.wait()
-                await planReturned.append(true)
-                return SubscriptionPlan(identifier: "Google AI Pro")
+                await withTaskCancellationHandler {
+                    planStarted.value = true
+                    await planGate.wait()
+                    await planReturned.append(true)
+                    return SubscriptionPlan(identifier: "Google AI Pro")
+                } onCancel: {
+                    planCancelled.value = true
+                }
             },
             cliExecutableIdentity: { nil },
             installationDetector: { true }
         )
         store.start()
-        try await waitUntil("CLI snapshot is ready") { store.phase == .ready }
+        defer { if store.isEnabled { store.stop() } }
+        try await waitUntil("CLI plan lookup is in flight") { planStarted.value }
 
-        store.stop()
+        if enterManualMode {
+            defaults.defaults.set(true, forKey: DefaultsKey.antigravityManualRefreshOnly)
+            store.rescheduleRefresh()
+        } else {
+            store.stop()
+        }
+        #expect(planCancelled.value)
         await planGate.open()
         try await waitUntil("late plan probe finishes") { await planReturned.values.count == 1 }
         try await Task.sleep(for: .milliseconds(50))
-        #expect(store.snapshot == nil && store.phase == .idle)
+        #expect(store.snapshot == (enterManualMode ? cliSnapshot : nil))
+        #expect(store.phase == (enterManualMode ? .ready : .idle))
     }
 
     @Test("CLI model access is off the quota critical path and refreshes only when due")

@@ -9,6 +9,7 @@ func persistedPreferenceKeys() {
     let keys: [(String, String)] = [
         (DefaultsKey.refreshInterval, "refreshIntervalSeconds"),
         (DefaultsKey.antigravityRefreshInterval, "antigravityRefreshIntervalSeconds"),
+        (DefaultsKey.antigravityManualRefreshOnly, "antigravityManualRefreshOnly"),
         (DefaultsKey.codexBinaryPath, "codexBinaryPath"),
         (DefaultsKey.menuBarProvider, "menuBarQuotaProvider"),
         (DefaultsKey.menuBarDisplayMode, "menuBarQuotaDisplayMode"),

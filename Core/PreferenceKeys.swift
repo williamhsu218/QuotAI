@@ -6,6 +6,7 @@ public enum DefaultsKey {
     // Refresh
     public static let refreshInterval = "refreshIntervalSeconds"
     public static let antigravityRefreshInterval = "antigravityRefreshIntervalSeconds"
+    public static let antigravityManualRefreshOnly = "antigravityManualRefreshOnly"
     public static let codexBinaryPath = "codexBinaryPath"
 
     // Menu bar and panel

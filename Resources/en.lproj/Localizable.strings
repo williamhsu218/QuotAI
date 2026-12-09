@@ -77,6 +77,7 @@
 "empty.failed" = "Quota unavailable";
 "empty.antigravity_loading" = "Reading Antigravity quota…";
 "empty.antigravity_failed" = "Antigravity quota unavailable";
+"empty.antigravity_manual_detail" = "Sign in to Antigravity, then refresh to read quota.";
 
 "action.refresh" = "Refresh";
 "action.settings" = "Settings";
@@ -138,6 +139,7 @@
 "settings.every_5_minutes" = "Every 5 minutes";
 "settings.every_10_minutes" = "Every 10 minutes";
 "settings.every_15_minutes" = "Every 15 minutes";
+"settings.antigravity_manual_refresh" = "Manual only";
 "settings.every_30_minutes" = "Every 30 minutes";
 "settings.every_hour" = "Every hour";
 "settings.codex_path" = "Codex path";
@@ -167,8 +169,10 @@
 "error.antigravity.protocol_changed" = "This Antigravity version uses an unsupported quota format.";
 "error.antigravity.cli_unavailable" = "Install or update Antigravity CLI to 1.5.13 or later, then sign in to read quota.";
 "error.antigravity.cli_timed_out" = "Antigravity CLI did not return quota in time. Try again shortly.";
+"error.antigravity.cli_authentication_required" = "Sign in to Antigravity CLI, then refresh manually.";
 "error.antigravity.cli_query_failed" = "Antigravity CLI couldn't read quota. Check that you're signed in and try again.";
 "status.antigravity.cli" = "CLI · %@";
+"status.antigravity.manual_waiting" = "Waiting for manual refresh";
 
 // Token activity themes
 "settings.section.token_activity" = "Token Activity Colors";
