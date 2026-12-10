@@ -258,6 +258,13 @@ class CleanupTests(unittest.TestCase):
         self.assertTrue(source.exists())
         self.assertTrue(tool.exists())
 
+    def test_probe_inspection_does_not_count_as_use(self):
+        binary = self.build / "qa/probe"; binary.write_bytes(bytes.fromhex("cffaedfe") + b"generated")
+        self.runtime.in_use = MacRuntime().in_use  # The real check sees files this process holds open.
+        engine = self.run_cleanup()
+        self.assertFalse(binary.exists())
+        self.assertFalse(engine.skipped)
+
     def test_verified_duplicate_sdk_archive_removed_only_when_tools_match(self):
         sdk = self.build / "SparkleSDK"; (sdk / "distribution/bin").mkdir(parents=True)
         archive = sdk / "Sparkle-2.9.6.zip"

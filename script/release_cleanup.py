@@ -261,8 +261,10 @@ class Cleanup:
                     elif any(base == b or b in path.parents for b in self.build_roots) and "SparkleSDK" not in path.parts:
                         if "probe" in name.lower() and not any(w in name.lower() for w in EVIDENCE_WORDS):
                             with path.open("rb") as stream:
-                                if stream.read(4) in MACHO:
-                                    self.add(path, "compiled-probe")
+                                magic = stream.read(4)
+                            # Close the probe first, or the use check finds this process.
+                            if magic in MACHO:
+                                self.add(path, "compiled-probe")
         return self.entries
 
     def archive_records(self, entry):
