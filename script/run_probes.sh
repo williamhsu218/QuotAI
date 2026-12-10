@@ -46,13 +46,6 @@ xcrun swiftc -swift-version 6 -strict-concurrency=complete -parse-as-library Cor
   -o "$OUT/antigravity-probe"
 "$OUT/antigravity-probe"
 
-step "Antigravity loopback transport"
-xcrun swiftc -swift-version 6 -strict-concurrency=complete -parse-as-library Core/*.swift \
-  Core/Services/AntigravityQuotaClient.swift Tools/AntigravityTransportProbe.swift \
-  -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker App/Info.plist \
-  -o "$OUT/transport-probe"
-python3 Tools/antigravity_transport_probe.py "$OUT/transport-probe"
-
 step "Claude usage query store"
 xcrun swiftc -swift-version 6 -strict-concurrency=complete -parse-as-library Core/*.swift \
   Core/Stores/QuotaProviderStore.swift Core/Stores/ClaudeCodeUsageStore.swift \

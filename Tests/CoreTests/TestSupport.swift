@@ -86,3 +86,21 @@ final class LockedValue<Value: Sendable>: @unchecked Sendable {
         set { lock.withLock { stored = newValue } }
     }
 }
+
+/// Wraps CLI-format quota groups (`[{"name":…,"buckets":[{"id":…,"window":…,"remaining_fraction":…}]}]`)
+/// in a zero-turn `agy -p /usage --output-format json` report.
+func antigravityCLIUsageReport(groups: String) -> Data {
+    Data(
+        #"""
+        {"status":"SUCCESS","num_turns":0,
+         "usage":{"input_tokens":0,"output_tokens":0,"thinking_tokens":0,"cache_read_tokens":0,"total_tokens":0},
+         "command":{"name":"usage","data":{"groups":\#(groups)}}}
+        """#.utf8)
+}
+
+/// A zero-turn `agy --output-format json models` listing with the given model identifiers.
+func antigravityCLIModelList(_ ids: [String]) -> Data {
+    let models = ids.map { #"{"id":"\#($0)"}"# }.joined(separator: ",")
+    return Data(
+        #"{"status":"SUCCESS","num_turns":0,"command":{"name":"models","data":{"models":[\#(models)]}}}"#.utf8)
+}

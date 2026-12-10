@@ -58,6 +58,8 @@ QuotAI 使用 macOS 原生菜单栏与弹窗，保持紧凑、清晰的额度信
 - [AppIcon 主稿](../Design/AppIcon-master.png)保留完整应用图标；
   [AppMark 主稿](../Design/AppMark-master.png)用于透明页头标记，不带应用图标的外部方形底板；
   [CodexMark 主稿](../Design/CodexMark-master.png)供菜单栏及预览使用。
+- Antigravity 在菜单栏和桌面小组件中都使用[官方素材页](https://antigravity.google/press)的单色标志，
+  按模板绘制；不打包从 Antigravity App 中提取的应用图标。
   生产资源位于 `Assets.xcassets`，主稿仍是预览脚本依赖，不能视为备份删除。
 
 ## 验收边界

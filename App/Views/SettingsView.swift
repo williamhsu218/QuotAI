@@ -470,8 +470,7 @@ struct SettingsView: View {
                         .help(
                             L10n.text(
                                 "settings.enable_antigravity_help",
-                                fallback:
-                                    "Read model quota from a signed-in Antigravity CLI or a compatible desktop session."
+                                fallback: "Read model quota from a signed-in Antigravity CLI."
                             )
                         )
                         .onChange(of: antigravityIntegrationEnabled) {
@@ -533,7 +532,7 @@ struct SettingsView: View {
                             Text(
                                 L10n.text(
                                     "settings.antigravity_not_installed",
-                                    fallback: "Install Antigravity CLI or a compatible desktop app.")
+                                    fallback: "Install Antigravity CLI 1.5.13 or later to read quota.")
                             )
                             .font(.system(size: AppTheme.TypeSize.caption))
                             .foregroundStyle(AppTheme.secondaryText)

@@ -178,31 +178,24 @@ public struct AntigravityQuotaGroup: Codable, Equatable, Identifiable, Sendable 
 }
 
 public struct AntigravityQuotaSnapshot: Codable, Equatable, Sendable {
-    public enum Source: String, Codable, Sendable {
-        case cli
-    }
-
     public let fetchedAt: Date
     public let groups: [AntigravityQuotaGroup]
     public let subscriptionPlan: SubscriptionPlan?
     public let thirdPartyAvailability: AntigravityModelAvailability
     public let argonAvailability: AntigravityModelAvailability
-    public let source: Source?
 
     public init(
         fetchedAt: Date,
         groups: [AntigravityQuotaGroup],
         subscriptionPlan: SubscriptionPlan? = nil,
         thirdPartyAvailability: AntigravityModelAvailability = .unknown,
-        argonAvailability: AntigravityModelAvailability = .unknown,
-        source: Source? = nil
+        argonAvailability: AntigravityModelAvailability = .unknown
     ) {
         self.fetchedAt = fetchedAt
         self.groups = groups
         self.subscriptionPlan = subscriptionPlan
         self.thirdPartyAvailability = thirdPartyAvailability
         self.argonAvailability = argonAvailability
-        self.source = source
     }
 
     public func withSubscriptionPlan(_ plan: SubscriptionPlan?) -> AntigravityQuotaSnapshot {
@@ -217,8 +210,7 @@ public struct AntigravityQuotaSnapshot: Codable, Equatable, Sendable {
             groups: groups,
             subscriptionPlan: plan,
             thirdPartyAvailability: thirdParty,
-            argonAvailability: argon,
-            source: source
+            argonAvailability: argon
         )
     }
 
@@ -300,20 +292,6 @@ public struct AntigravityQuotaSnapshot: Codable, Equatable, Sendable {
         panelGroups.first { $0.id == id } ?? panelGroups.first
     }
 
-    /// Persist a fallback only after a successful, explicit entitlement denial.
-    /// Temporary read failures must not overwrite either independent selection.
-    public func reconcileUnavailableSelections(in defaults: UserDefaults) {
-        guard displayGroups.contains(where: { $0.id == "gemini" }) else { return }
-        let denied = [
-            thirdPartyAvailability == .unavailable ? "3p" : nil,
-            argonAvailability == .unavailable ? AntigravityQuotaTab.argon.rawValue : nil
-        ].compactMap { $0 }
-        for key in [DefaultsKey.panelAntigravityGroup, DefaultsKey.menuBarAntigravityGroup]
-        where defaults.string(forKey: key).map(denied.contains) == true {
-            defaults.set("gemini", forKey: key)
-        }
-    }
-
     private static var thirdPartyPlaceholder: AntigravityQuotaGroup {
         .init(id: "3p", displayName: "Claude Models", fiveHour: nil, sevenDay: nil)
     }
@@ -346,43 +324,6 @@ public enum AntigravityQuotaParserError: LocalizedError, Equatable {
 }
 
 public enum AntigravityQuotaParser {
-    public static func parse(
-        data: Data,
-        userStatusData: Data? = nil,
-        fetchedAt: Date = Date()
-    ) throws -> AntigravityQuotaSnapshot {
-        let envelope: AntigravityQuotaEnvelope
-        do {
-            envelope = try JSONDecoder().decode(AntigravityQuotaEnvelope.self, from: data)
-        } catch {
-            throw AntigravityQuotaParserError.missingResponse
-        }
-
-        guard let rawGroups = envelope.response?.groups ?? envelope.groups else {
-            throw AntigravityQuotaParserError.missingResponse
-        }
-        let groups = try parseGroups(rawGroups)
-        var rawPlanType = envelope.response?.planType ?? envelope.planType
-        if rawPlanType == nil || rawPlanType?.isEmpty == true, let userStatusData {
-            if let userStatusEnvelope = try? JSONDecoder().decode(
-                AntigravityUserStatusEnvelope.self, from: userStatusData)
-            {
-                let statusBody = userStatusEnvelope.userStatus ?? userStatusEnvelope.response?.userStatus
-                let tier = statusBody?.userTier ?? userStatusEnvelope.userTier ?? userStatusEnvelope.response?.userTier
-                let planInfo = statusBody?.planStatus?.planInfo
-                rawPlanType = tier?.name ?? tier?.id ?? planInfo?.planName ?? planInfo?.teamsTier
-            }
-        }
-
-        return AntigravityQuotaSnapshot(
-            fetchedAt: fetchedAt,
-            groups: groups,
-            subscriptionPlan: SubscriptionPlan(identifier: rawPlanType),
-            thirdPartyAvailability: AntigravityModelAccessParser.thirdPartyAvailability(data: userStatusData),
-            argonAvailability: AntigravityModelAccessParser.argonAvailability(data: userStatusData)
-        )
-    }
-
     static func parseCLIReport(
         _ data: Data, modelList: Data?, fetchedAt: Date = Date()
     ) throws -> AntigravityQuotaSnapshot {
@@ -404,8 +345,7 @@ public enum AntigravityQuotaParser {
             groups: groups,
             subscriptionPlan: report.command.data.subscriptionPlan,
             thirdPartyAvailability: access.thirdParty,
-            argonAvailability: access.argon,
-            source: .cli
+            argonAvailability: access.argon
         )
     }
 
@@ -561,17 +501,6 @@ public enum AntigravityQuotaParser {
     }
 }
 
-private struct AntigravityQuotaEnvelope: Decodable {
-    let response: AntigravityQuotaResponse?
-    let groups: [AntigravityQuotaGroupDTO]?
-    let planType: String?
-}
-
-private struct AntigravityQuotaResponse: Decodable {
-    let groups: [AntigravityQuotaGroupDTO]?
-    let planType: String?
-}
-
 private struct AntigravityQuotaGroupDTO: Decodable {
     let displayName: String?
     let description: String?
@@ -650,39 +579,6 @@ private struct AntigravityCLIUsageReport: Decodable {
         let resetTime: String?
         let disabled: Bool?
     }
-}
-
-private struct AntigravityUserStatusEnvelope: Decodable {
-    let response: AntigravityUserStatusResponseDTO?
-    let userStatus: AntigravityUserStatusBodyDTO?
-    let userTier: AntigravityUserTierDTO?
-}
-
-private struct AntigravityUserStatusResponseDTO: Decodable {
-    let userStatus: AntigravityUserStatusBodyDTO?
-    let userTier: AntigravityUserTierDTO?
-}
-
-private struct AntigravityUserStatusBodyDTO: Decodable {
-    let userTier: AntigravityUserTierDTO?
-    let planStatus: AntigravityPlanStatusDTO?
-    let name: String?
-    let email: String?
-}
-
-private struct AntigravityPlanStatusDTO: Decodable {
-    let planInfo: AntigravityPlanInfoDTO?
-}
-
-private struct AntigravityPlanInfoDTO: Decodable {
-    let planName: String?
-    let teamsTier: String?
-}
-
-private struct AntigravityUserTierDTO: Decodable {
-    let id: String?
-    let name: String?
-    let description: String?
 }
 
 public extension AntigravityQuotaSnapshot {

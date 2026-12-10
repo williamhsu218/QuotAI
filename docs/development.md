@@ -101,8 +101,8 @@ swiftc -parse-as-library Core/*.swift Core/Services/CodexBinaryLocator.swift \
 build/codex-binary-locator-probe
 ```
 
-Antigravity 仅保留实时额度与账号模型权限链路，不再扫描本机 Token。
-权限回归探针使用隔离偏好和注入响应，覆盖失败清除、权限未知、无权限回退、额度耗尽、恢复和迟到结果：
+Antigravity 额度与模型权限只通过官方 CLI 读取，不再连接桌面端的本机服务。
+权限回归探针使用隔离偏好和注入响应，覆盖失败清除、权限未知、无权限时仅在显示上回退（不改写已保存的选择）、额度耗尽、恢复和迟到结果，并用桩替代 CLI 元数据查询：
 
 ```bash
 xcrun swiftc -swift-version 6 -strict-concurrency=complete -parse-as-library Core/*.swift \
@@ -110,16 +110,6 @@ xcrun swiftc -swift-version 6 -strict-concurrency=complete -parse-as-library Cor
   Core/Services/AntigravityQuotaClient.swift Core/Support/DateFormatting.swift \
   Tools/AntigravityQuotaFixtures.swift Tools/AntigravityQuotaProbe.swift -o /tmp/quotai-antigravity-probe
 /tmp/quotai-antigravity-probe
-```
-
-原生 HTTP/HTTPS 与端点缓存回归使用本机合成服务，不读取真实账号；覆盖 IPv4/IPv6、自签名本机 TLS、拒绝重定向、响应上限、取消和缓存失效：
-
-```bash
-xcrun swiftc -swift-version 6 -strict-concurrency=complete -parse-as-library Core/*.swift \
-  Core/Services/AntigravityQuotaClient.swift Tools/AntigravityTransportProbe.swift \
-  -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker App/Info.plist \
-  -o /tmp/quotai-transport-probe
-python3 Tools/antigravity_transport_probe.py /tmp/quotai-transport-probe
 ```
 
 加 `--live` 只读实际账号额度与权限分类，不输出认证或模型配置原文。

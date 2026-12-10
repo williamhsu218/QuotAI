@@ -107,8 +107,8 @@
 "settings.section.codex_client" = "Codex CLI / Client";
 "settings.section.antigravity_service" = "Antigravity Service";
 "settings.enable_antigravity" = "Enable Antigravity integration";
-"settings.enable_antigravity_help" = "Read model quota from a signed-in Antigravity CLI or a compatible desktop session.";
-"settings.antigravity_not_installed" = "Install Antigravity CLI or a compatible desktop app.";
+"settings.enable_antigravity_help" = "Read model quota from a signed-in Antigravity CLI.";
+"settings.antigravity_not_installed" = "Install Antigravity CLI 1.5.13 or later to read quota.";
 "settings.browse" = "Browse…";
 "settings.reset_default" = "Reset";
 "settings.codex_status_verified" = "Executable verified";
@@ -163,9 +163,6 @@
 "error.antigravity.missing_response" = "Antigravity returned unrecognized quota data.";
 "error.antigravity.missing_groups" = "Antigravity returned no quota groups.";
 "error.antigravity.missing_limits" = "Antigravity returned no recognizable quota windows.";
-"error.antigravity.not_running" = "Sign in to Antigravity CLI, or open a compatible Antigravity desktop app.";
-"error.antigravity.runtime_unavailable" = "Antigravity's local quota service is unavailable.";
-"error.antigravity.quota_unavailable" = "Antigravity quota is temporarily unavailable.";
 "error.antigravity.protocol_changed" = "This Antigravity version uses an unsupported quota format.";
 "error.antigravity.cli_unavailable" = "Install or update Antigravity CLI to 1.5.13 or later, then sign in to read quota.";
 "error.antigravity.cli_timed_out" = "Antigravity CLI did not return quota in time. Try again shortly.";

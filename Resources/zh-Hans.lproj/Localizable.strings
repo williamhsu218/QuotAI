@@ -107,8 +107,8 @@
 "settings.section.codex_client" = "Codex 客户端 / CLI";
 "settings.section.antigravity_service" = "Antigravity 服务";
 "settings.enable_antigravity" = "启用 Antigravity 联动监控";
-"settings.enable_antigravity_help" = "通过已登录的 Antigravity CLI 或兼容的桌面会话读取模型额度。";
-"settings.antigravity_not_installed" = "请安装 Antigravity CLI 或兼容的桌面端。";
+"settings.enable_antigravity_help" = "通过已登录的 Antigravity CLI 读取模型额度。";
+"settings.antigravity_not_installed" = "请安装 Antigravity CLI 1.5.13 或更新版本以读取额度。";
 "settings.browse" = "浏览…";
 "settings.reset_default" = "恢复默认";
 "settings.codex_status_verified" = "已验证可执行文件";
@@ -163,9 +163,6 @@
 "error.antigravity.missing_response" = "Antigravity 返回了无法识别的额度数据。";
 "error.antigravity.missing_groups" = "Antigravity 没有返回额度组。";
 "error.antigravity.missing_limits" = "Antigravity 返回的数据中没有可识别的额度周期。";
-"error.antigravity.not_running" = "请登录 Antigravity CLI，或打开兼容的 Antigravity 桌面端。";
-"error.antigravity.runtime_unavailable" = "Antigravity 本地额度服务暂不可用。";
-"error.antigravity.quota_unavailable" = "Antigravity 额度暂时无法获取。";
 "error.antigravity.protocol_changed" = "当前 Antigravity 版本使用了尚未支持的额度格式。";
 "error.antigravity.cli_unavailable" = "请安装或更新 Antigravity CLI 至 1.5.13 或更新版本，登录后重试。";
 "error.antigravity.cli_timed_out" = "Antigravity CLI 读取额度超时，请稍后重试。";

@@ -30,7 +30,6 @@ private func cliQuotaReport(command: String = "usage", turns: Int = 0, tokens: I
 func parsesAntigravityCLIQuota() throws {
     let models = Data("gemini-4-argon-high\tGemini 4 Argon\ngpt-oss-120b-medium\tGPT-OSS\n".utf8)
     let snapshot = try AntigravityQuotaParser.parseCLIReport(cliQuotaReport(), modelList: models)
-    #expect(snapshot.source == .cli)
     #expect(snapshot.panelGroups.map(\.id) == ["gemini", "gemini-argon-wtu", "3p"])
     #expect(snapshot.panelGroup(id: "gemini")?.fiveHour?.remainingPercent == 42)
     #expect(
@@ -240,36 +239,22 @@ func antigravityCLISubscriptionProbeReadsPlanTier() async throws {
 
 @Test("Parses Antigravity groups without merging them into Codex usage")
 func parsesAntigravityQuotaGroups() throws {
-    let json = #"""
-        {
-          "response": {
-            "description": "Quota summary",
-            "groups": [
-              {
-                "displayName": "Gemini Models",
-                "description": "Gemini group",
-                "buckets": [
-                  {"bucketId":"gemini-weekly","window":"weekly","remainingFraction":0.61,"resetTime":"2026-08-25T01:00:00Z"},
-                  {"bucketId":"gemini-5h","window":"5h","remainingFraction":0.82,"resetTime":"2026-08-20T13:05:00Z"}
-                ]
-              },
-              {
-                "displayName": "Claude and GPT models",
-                "buckets": [
-                  {"bucketId":"3p-weekly","window":"weekly","remainingFraction":0.28,"resetTime":"2026-08-24T09:30:00Z"},
-                  {"bucketId":"3p-5h","window":"5h","remainingFraction":0.44,"resetTime":"2026-08-20T14:18:00Z"}
-                ]
-              }
+    let report = antigravityCLIUsageReport(
+        groups: #"""
+            [
+              {"name":"Gemini Models","description":"Gemini group","buckets":[
+                {"id":"gemini-weekly","window":"weekly","remaining_fraction":0.61,"reset_time":"2026-08-25T01:00:00Z"},
+                {"id":"gemini-5h","window":"5h","remaining_fraction":0.82,"reset_time":"2026-08-20T13:05:00Z"}
+              ]},
+              {"name":"Claude and GPT models","buckets":[
+                {"id":"3p-weekly","window":"weekly","remaining_fraction":0.28,"reset_time":"2026-08-24T09:30:00Z"},
+                {"id":"3p-5h","window":"5h","remaining_fraction":0.44,"reset_time":"2026-08-20T14:18:00Z"}
+              ]}
             ]
-          }
-        }
-        """#
+            """#)
 
     let fetchedAt = Date(timeIntervalSince1970: 1_787_190_000)
-    let snapshot = try AntigravityQuotaParser.parse(
-        data: try #require(json.data(using: .utf8)),
-        fetchedAt: fetchedAt
-    )
+    let snapshot = try AntigravityQuotaParser.parseCLIReport(report, modelList: nil, fetchedAt: fetchedAt)
 
     #expect(snapshot.fetchedAt == fetchedAt)
     #expect(snapshot.groups.map(\.id) == ["gemini", "3p"])
@@ -349,119 +334,43 @@ func antigravityQuotaTabRejectsUnknownPool() {
     #expect(unknownOnly.group(id: "future")?.id == "future")  // Menu bar behavior stays intact.
 }
 
-@Test("Accepts a direct quota response and clamps out-of-range fractions")
-func parsesDirectAntigravityQuotaResponse() throws {
-    let json = #"""
-        {
-          "groups": [
-            {
-              "displayName": "Future Group",
-              "buckets": [
-                {"bucketId":"future_5h","window":"unknown","remainingFraction":1.4,"resetTime":null},
-                {"bucketId":"future-monthly","window":"monthly","remainingFraction":0.5,"resetTime":null}
-              ]
-            }
-          ]
-        }
-        """#
+@Test("Clamps out-of-range fractions and ignores unrecognized windows")
+func clampsAntigravityQuotaFractions() throws {
+    let report = antigravityCLIUsageReport(
+        groups: #"""
+            [{"name":"Gemini Models","buckets":[
+              {"id":"gemini_5h","window":"unknown","remaining_fraction":1.4,"reset_time":null},
+              {"id":"gemini-monthly","window":"monthly","remaining_fraction":0.5,"reset_time":null}
+            ]}]
+            """#)
 
-    let snapshot = try AntigravityQuotaParser.parse(
-        data: try #require(json.data(using: .utf8))
-    )
+    let snapshot = try AntigravityQuotaParser.parseCLIReport(report, modelList: nil)
     #expect(snapshot.groups.count == 1)
-    #expect(snapshot.groups[0].id == "future")
+    #expect(snapshot.groups[0].id == "gemini")
     #expect(snapshot.groups[0].fiveHour?.remainingPercent == 100)
     #expect(snapshot.groups[0].sevenDay == nil)
 }
 
 @Test("Rejects responses with no recognizable Antigravity windows")
-func rejectsUnrecognizedAntigravityQuotaResponse() throws {
-    let json =
-        #"{"response":{"groups":[{"displayName":"Future","buckets":[{"bucketId":"future-monthly","window":"monthly","remainingFraction":0.5}]}]}}"#
-
+func rejectsUnrecognizedAntigravityQuotaResponse() {
+    let report = antigravityCLIUsageReport(
+        groups: #"""
+            [{"name":"Gemini Models","buckets":[{"id":"gemini-monthly","window":"monthly","remaining_fraction":0.5}]}]
+            """#)
     #expect(throws: AntigravityQuotaParserError.missingRecognizableQuotas) {
-        try AntigravityQuotaParser.parse(
-            data: try #require(json.data(using: .utf8))
-        )
+        try AntigravityQuotaParser.parseCLIReport(report, modelList: nil)
     }
-}
-
-@Test("Parses Antigravity subscription plan when present in response")
-func parsesAntigravitySubscriptionPlan() throws {
-    let json = #"""
-        {
-          "response": {
-            "planType": "ultra",
-            "groups": [
-              {
-                "displayName": "Gemini Models",
-                "buckets": [
-                  {"bucketId":"gemini-5h","window":"5h","remainingFraction":0.82,"resetTime":"2026-08-20T13:05:00Z"}
-                ]
-              }
-            ]
-          }
-        }
-        """#
-
-    let snapshot = try AntigravityQuotaParser.parse(
-        data: try #require(json.data(using: .utf8))
-    )
-    #expect(snapshot.subscriptionPlan?.identifier == "ultra")
-    #expect(snapshot.subscriptionPlan?.displayName == "Ultra")
-}
-
-@Test("Parses Antigravity user tier and plan status from GetUserStatus payload")
-func parsesAntigravityUserStatusPayload() throws {
-    let quotaJson = #"""
-        {
-          "response": {
-            "groups": [
-              {
-                "displayName": "Gemini Models",
-                "buckets": [
-                  {"bucketId":"gemini-5h","window":"5h","remainingFraction":0.93,"resetTime":"2026-08-24T11:10:40Z"}
-                ]
-              }
-            ]
-          }
-        }
-        """#
-
-    let userStatusJson = #"""
-        {
-          "userStatus": {
-            "planStatus": {
-              "planInfo": {
-                "planName": "Pro",
-                "teamsTier": "TEAMS_TIER_PRO"
-              }
-            },
-            "userTier": {
-              "id": "g1-pro-tier",
-              "name": "Google AI Pro",
-              "description": "Google AI Pro"
-            }
-          }
-        }
-        """#
-
-    let snapshot = try AntigravityQuotaParser.parse(
-        data: try #require(quotaJson.data(using: .utf8)),
-        userStatusData: userStatusJson.data(using: .utf8)
-    )
-
-    #expect(snapshot.subscriptionPlan?.displayName == "Pro")
 }
 
 @Test("Antigravity 2.25 Argon weekly quota stays separate from Gemini and third-party pools")
 func parsesDedicatedArgonWeeklyPool() throws {
     // Vendor schema observed on 2026-10-23; percentages are synthetic and deliberately distinct.
-    let json =
-        #"{"response":{"groups":[{"displayName":"Gemini Models","buckets":[{"bucketId":"gemini-weekly","window":"weekly","remainingFraction":0.94},{"bucketId":"gemini-5h","window":"5h","remainingFraction":1}]},{"displayName":"Claude and GPT models","buckets":[{"bucketId":"3p-weekly","window":"weekly","remainingFraction":0.82}]},{"displayName":"Gemini 4 Argon","buckets":[{"bucketId":"gemini-argon-wtu-weekly","window":"weekly","remainingFraction":0.37,"resetTime":"2026-10-30T02:58:21Z"}]}]}}"#
-    let status =
-        #"{"userStatus":{"planStatus":{"planInfo":{"teamsTier":"TEAMS_TIER_PRO"}},"cascadeModelConfigData":{"clientModelConfigs":[{"modelId":"gemini-4-argon-high","allowedTiers":["TEAMS_TIER_PRO"]},{"modelId":"claude-opus-5-5-high"}]}}}"#
-    let snapshot = try AntigravityQuotaParser.parse(data: Data(json.utf8), userStatusData: Data(status.utf8))
+    let report = antigravityCLIUsageReport(
+        groups:
+            #"[{"name":"Gemini Models","buckets":[{"id":"gemini-weekly","window":"weekly","remaining_fraction":0.94},{"id":"gemini-5h","window":"5h","remaining_fraction":1}]},{"name":"Claude and GPT models","buckets":[{"id":"3p-weekly","window":"weekly","remaining_fraction":0.82}]},{"name":"Gemini 4 Argon","buckets":[{"id":"gemini-argon-wtu-weekly","window":"weekly","remaining_fraction":0.37,"reset_time":"2026-10-30T02:58:21Z"}]}]"#
+    )
+    let models = antigravityCLIModelList(["gemini-4-argon-high", "claude-opus-5-5-high"])
+    let snapshot = try AntigravityQuotaParser.parseCLIReport(report, modelList: models)
     let argonID = "gemini-argon-wtu"
     #expect(snapshot.argonAvailability == .available)
     #expect(snapshot.panelGroups.map(\.id) == ["gemini", argonID, "3p"])
@@ -485,13 +394,12 @@ func parsesDedicatedArgonWeeklyPool() throws {
 
 @Test("Zero Argon quota remains visible with its reset time and access")
 func argonZeroQuota() throws {
-    let data = Data(
-        #"{"groups":[{"displayName":"Gemini 4 Argon","buckets":[{"bucketId":"gemini-argon-wtu-weekly","window":"weekly","remainingFraction":0,"resetTime":"2026-10-30T02:58:21Z"}]}]}"#
-            .utf8)
-    let status = Data(
-        #"{"cascadeModelConfigData":{"clientModelConfigs":[{"modelId":"gemini-4-argon-medium","quotaInfo":{"remainingFraction":0}}]}}"#
-            .utf8)
-    let snapshot = try AntigravityQuotaParser.parse(data: data, userStatusData: status)
+    let report = antigravityCLIUsageReport(
+        groups:
+            #"[{"name":"Gemini 4 Argon","buckets":[{"id":"gemini-argon-wtu-weekly","window":"weekly","remaining_fraction":0,"reset_time":"2026-10-30T02:58:21Z"}]}]"#
+    )
+    let snapshot = try AntigravityQuotaParser.parseCLIReport(
+        report, modelList: antigravityCLIModelList(["gemini-4-argon-medium"]))
     let group = try #require(snapshot.panelGroup(id: "gemini-argon-wtu"))
     #expect(group.id == "gemini-argon-wtu" && group.isExhausted)
     #expect(group.sevenDay?.remainingPercent == 0 && group.sevenDay?.resetsAt != nil)

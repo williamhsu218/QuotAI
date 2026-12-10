@@ -82,7 +82,6 @@ final class AntigravityUsageStore: QuotaProviderStore {
         if previewMode {
             snapshot = previewFailure == nil ? previewSnapshot ?? .preview : nil
             phase = previewFailure.map(Phase.failed) ?? .ready
-            snapshot?.reconcileUnavailableSelections(in: defaults)
             isEnabled = true
         }
     }
@@ -128,8 +127,7 @@ final class AntigravityUsageStore: QuotaProviderStore {
         case .ready:
             guard let snapshot else { return L10n.text("status.waiting", fallback: "Waiting to refresh") }
             let updated = DisplayDateFormatter.updatedText(for: snapshot.fetchedAt, now: now)
-            return snapshot.source == .cli
-                ? L10n.format("status.antigravity.cli", fallback: "CLI · %@", updated) : updated
+            return L10n.format("status.antigravity.cli", fallback: "CLI · %@", updated)
         case .failed(let message):
             return message
         }
@@ -227,23 +225,18 @@ final class AntigravityUsageStore: QuotaProviderStore {
                 awaitingCLISignIn = false
                 if automaticRefreshAllowed { refreshScheduler.start() }
             }
-            if refreshedSnapshot.source == .cli {
-                let executable = cliExecutableIdentity()
-                if executable == startingExecutable {
-                    let scope = CLIQuotaScope(executable: executable, quota: refreshedSnapshot)
-                    if scope != cliScope { resetCLIMetadata() }
-                    cliScope = scope
-                    cliQuota = refreshedSnapshot
-                    publishCLIQuota(at: metadataNow())
-                    scheduleCLIMetadata(manual: manual, scope: scope)
-                } else {
-                    resetCLIMetadata()
-                    snapshot = refreshedSnapshot
-                }
+            let executable = cliExecutableIdentity()
+            if executable == startingExecutable {
+                let scope = CLIQuotaScope(executable: executable, quota: refreshedSnapshot)
+                if scope != cliScope { resetCLIMetadata() }
+                cliScope = scope
+                cliQuota = refreshedSnapshot
+                publishCLIQuota(at: metadataNow())
+                scheduleCLIMetadata(manual: manual, scope: scope)
             } else {
+                // The CLI changed mid-query; metadata from either binary cannot be trusted for this reply.
                 resetCLIMetadata()
                 snapshot = refreshedSnapshot
-                refreshedSnapshot.reconcileUnavailableSelections(in: defaults)
             }
             phase = .ready
         case .failure(let error):

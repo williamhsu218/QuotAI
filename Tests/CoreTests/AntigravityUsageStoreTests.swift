@@ -22,6 +22,9 @@ struct AntigravityUsageStoreTests {
         let store = AntigravityUsageStore(
             defaults: defaults.defaults,
             fetchSnapshot: { .preview },
+            fetchCLIModelAccess: { throw AntigravityQuotaClientError.cliUnavailable },
+            fetchCLISubscriptionPlan: { nil },
+            cliExecutableIdentity: { nil },
             installationDetector: { true }
         )
         store.start()
@@ -45,6 +48,9 @@ struct AntigravityUsageStoreTests {
                 await calls.append(true)
                 return .preview
             },
+            fetchCLIModelAccess: { throw AntigravityQuotaClientError.cliUnavailable },
+            fetchCLISubscriptionPlan: { nil },
+            cliExecutableIdentity: { nil },
             installationDetector: { true }
         )
         store.start()
@@ -92,6 +98,9 @@ struct AntigravityUsageStoreTests {
                 }
                 return result
             },
+            fetchCLIModelAccess: { throw AntigravityQuotaClientError.cliUnavailable },
+            fetchCLISubscriptionPlan: { nil },
+            cliExecutableIdentity: { nil },
             installationDetector: { true }
         )
         store.start()
@@ -128,6 +137,9 @@ struct AntigravityUsageStoreTests {
                 await calls.append(true)
                 return try await responses.next()
             },
+            fetchCLIModelAccess: { throw AntigravityQuotaClientError.cliUnavailable },
+            fetchCLISubscriptionPlan: { nil },
+            cliExecutableIdentity: { nil },
             installationDetector: { true }
         )
         store.start()
@@ -154,10 +166,13 @@ struct AntigravityUsageStoreTests {
     func failureClearsSnapshot() async throws {
         let defaults = try IsolatedDefaults()
         defer { defaults.remove() }
-        let responses = Responses([.success(.preview), .failure(AntigravityQuotaClientError.notRunning)])
+        let responses = Responses([.success(.preview), .failure(AntigravityQuotaClientError.cliQueryFailed)])
         let store = AntigravityUsageStore(
             defaults: defaults.defaults,
             fetchSnapshot: { try await responses.next() },
+            fetchCLIModelAccess: { throw AntigravityQuotaClientError.cliUnavailable },
+            fetchCLISubscriptionPlan: { nil },
+            cliExecutableIdentity: { nil },
             installationDetector: { true }
         )
         store.start()
@@ -166,7 +181,7 @@ struct AntigravityUsageStoreTests {
 
         await store.refresh()
 
-        let message = try #require(AntigravityQuotaClientError.notRunning.errorDescription)
+        let message = try #require(AntigravityQuotaClientError.cliQueryFailed.errorDescription)
         #expect(store.snapshot == nil)
         #expect(store.phase == .failed(message))
     }
@@ -186,6 +201,9 @@ struct AntigravityUsageStoreTests {
                 await finished.append(true)
                 return .preview
             },
+            fetchCLIModelAccess: { throw AntigravityQuotaClientError.cliUnavailable },
+            fetchCLISubscriptionPlan: { nil },
+            cliExecutableIdentity: { nil },
             installationDetector: { true }
         )
         store.start()
@@ -209,6 +227,9 @@ struct AntigravityUsageStoreTests {
         let store = AntigravityUsageStore(
             defaults: defaults.defaults,
             fetchSnapshot: { .preview },
+            fetchCLIModelAccess: { throw AntigravityQuotaClientError.cliUnavailable },
+            fetchCLISubscriptionPlan: { nil },
+            cliExecutableIdentity: { nil },
             installationDetector: { installed.value }
         )
         store.start()
@@ -231,6 +252,9 @@ struct AntigravityUsageStoreTests {
         let store = AntigravityUsageStore(
             defaults: defaults.defaults,
             fetchSnapshot: { throw ProbeFailure() },
+            fetchCLIModelAccess: { throw AntigravityQuotaClientError.cliUnavailable },
+            fetchCLISubscriptionPlan: { nil },
+            cliExecutableIdentity: { nil },
             installationDetector: { true }
         )
         store.start()
@@ -249,8 +273,7 @@ struct AntigravityUsageStoreTests {
             fetchedAt: AntigravityQuotaSnapshot.preview.fetchedAt,
             groups: AntigravityQuotaSnapshot.preview.groups,
             subscriptionPlan: nil,
-            thirdPartyAvailability: .available,
-            source: .cli
+            thirdPartyAvailability: .available
         )
         let planGate = Gate()
         let planCalls = CallLog<Int>()
@@ -275,7 +298,6 @@ struct AntigravityUsageStoreTests {
         defer { store.stop() }
 
         try await waitUntil("CLI quota is ready before plan finishes") { store.phase == .ready }
-        #expect(store.snapshot?.source == .cli)
         #expect(store.snapshot?.subscriptionPlan == nil)
 
         await planGate.open()
@@ -314,8 +336,7 @@ struct AntigravityUsageStoreTests {
             groups: AntigravityQuotaSnapshot.preview.groups,
             subscriptionPlan: nil,
             thirdPartyAvailability: .available,
-            argonAvailability: .unavailable,
-            source: .cli
+            argonAvailability: .unavailable
         )
         let planGate = Gate()
         let planStarted = LockedValue(false)
@@ -368,7 +389,7 @@ struct AntigravityUsageStoreTests {
         let available = LockedValue(false)
         let quota = AntigravityQuotaSnapshot(
             fetchedAt: clock.value, groups: AntigravityQuotaSnapshot.preview.groups,
-            subscriptionPlan: SubscriptionPlan(identifier: "Google AI Pro"), source: .cli)
+            subscriptionPlan: SubscriptionPlan(identifier: "Google AI Pro"))
         let store = AntigravityUsageStore(
             defaults: defaults.defaults,
             fetchSnapshot: { quota },
@@ -422,7 +443,7 @@ struct AntigravityUsageStoreTests {
                         id: "gemini", displayName: "Gemini", fiveHour: nil,
                         sevenDay: .init(kind: .sevenDay, remainingPercent: 50, resetsAt: now + seconds))
                 ],
-                subscriptionPlan: plan, source: .cli)
+                subscriptionPlan: plan)
         }
         let responses = Responses([.success(quota(resetIn: 7_000)), .success(quota(resetIn: 20_000))])
         let oldGate = Gate()

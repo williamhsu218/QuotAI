@@ -106,7 +106,9 @@ struct ProviderRegistryTests {
         defaults.set(60.0, forKey: DefaultsKey.refreshInterval)
         let snapshot = AntigravityQuotaSnapshot.preview
         let store = AntigravityUsageStore(
-            defaults: defaults, fetchSnapshot: { snapshot }, installationDetector: { true })
+            defaults: defaults, fetchSnapshot: { snapshot },
+            fetchCLIModelAccess: { throw AntigravityQuotaClientError.cliUnavailable },
+            fetchCLISubscriptionPlan: { nil }, cliExecutableIdentity: { nil }, installationDetector: { true })
         let registry = QuotaProviderRegistry.builtIn(
             codex: UsageStore(previewMode: true), antigravity: store,
             claudeCode: ClaudeCodeUsageStore(previewMode: true), defaults: defaults)

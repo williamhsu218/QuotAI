@@ -61,20 +61,21 @@ func antigravityRefreshIntervalNormalization() throws {
     #expect(RefreshInterval.seconds(in: preferences) == 60)
 }
 
-@Test("Refresh interval falls back to five minutes for unset or invalid values")
+@Test("Refresh interval falls back to 15 minutes for unset or invalid values")
 func refreshIntervalNormalization() throws {
-    #expect(RefreshInterval.defaultSeconds == 300)
+    #expect(RefreshInterval.defaultSeconds == 900)
     for invalid in [0, -60, .infinity, -.infinity, .nan] as [TimeInterval] {
-        #expect(RefreshInterval.normalized(invalid) == 300)
+        #expect(RefreshInterval.normalized(invalid) == 900)
     }
     #expect(RefreshInterval.normalized(60) == 60)
+    #expect(RefreshInterval.normalized(300) == 300)  // An explicit 5-minute choice is kept.
 
     let suite = "QuotAI.tests.refresh-interval.\(UUID().uuidString)"
     let defaults = try #require(UserDefaults(suiteName: suite))
     defer { defaults.removePersistentDomain(forName: suite) }
-    #expect(RefreshInterval.seconds(in: defaults) == 300)
-    defaults.set(900.0, forKey: DefaultsKey.refreshInterval)
     #expect(RefreshInterval.seconds(in: defaults) == 900)
-    defaults.set(-1.0, forKey: DefaultsKey.refreshInterval)
+    defaults.set(300.0, forKey: DefaultsKey.refreshInterval)
     #expect(RefreshInterval.seconds(in: defaults) == 300)
+    defaults.set(-1.0, forKey: DefaultsKey.refreshInterval)
+    #expect(RefreshInterval.seconds(in: defaults) == 900)
 }
