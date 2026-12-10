@@ -13,7 +13,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "script"))
 import finalize_release as finalize
-from release_cleanup import APP_ID, Cleanup, SafetyError, digest, manifest
+from release_cleanup import APP_ID, Cleanup, MacRuntime, SafetyError, digest, manifest
 
 
 def app(path, build, version="3.0.5", payload=None, identifier=APP_ID):
@@ -258,6 +258,13 @@ class CleanupTests(unittest.TestCase):
         self.assertTrue(source.exists())
         self.assertTrue(tool.exists())
 
+    def test_probe_inspection_does_not_count_as_use(self):
+        binary = self.build / "qa/probe"; binary.write_bytes(bytes.fromhex("cffaedfe") + b"generated")
+        self.runtime.in_use = MacRuntime().in_use  # The real check sees files this process holds open.
+        engine = self.run_cleanup()
+        self.assertFalse(binary.exists())
+        self.assertFalse(engine.skipped)
+
     def test_verified_duplicate_sdk_archive_removed_only_when_tools_match(self):
         sdk = self.build / "SparkleSDK"; (sdk / "distribution/bin").mkdir(parents=True)
         archive = sdk / "Sparkle-2.9.6.zip"
@@ -311,6 +318,23 @@ class CleanupTests(unittest.TestCase):
                 finalize.public_proof("3.0.6", self.project, self.installed, self.base, self.receipt)
             download.assert_not_called()
         self.assertTrue(self.cache.exists())
+
+    def unregister_result(self, code, stderr):
+        result = subprocess.CompletedProcess([], code, stdout="", stderr=stderr)
+        with mock.patch("release_cleanup.subprocess.run", return_value=result):
+            MacRuntime().unregister(Path("/tmp/old/QuotAI.app"))
+
+    def test_never_registered_app_counts_as_unregistered(self):
+        self.unregister_result(0, "")
+        self.unregister_result(1, "failed to scan /tmp/old/QuotAI.app: -10814\n from spotlight")
+        self.unregister_result(1, "failed to scan /tmp/old/QuotAI.app: -10814")
+
+    def test_other_unregister_failures_still_defer(self):
+        for stderr in ("", "failed to scan /tmp/old/QuotAI.app: -10810\n from spotlight",
+                       "failed to scan /tmp/old/QuotAI.app: -108140",
+                       "failed to scan /tmp/other/QuotAI.app: -10814\n from spotlight"):
+            with self.subTest(stderr=stderr), self.assertRaises(SafetyError):
+                self.unregister_result(1, stderr)
 
     def test_finalize_shell_mode_does_not_build_tag_or_publish(self):
         fake = self.base / "shell-project/script"; fake.mkdir(parents=True)

@@ -87,7 +87,9 @@ class MacRuntime:
         # database or force-register the running host (which can affect intents).
         tool = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
         result = subprocess.run([tool, "-u", str(app)], capture_output=True, text=True)
-        if result.returncode:
+        # -10814 is kLSApplicationNotFoundErr: this copy was never registered, so
+        # there is nothing to remove. Any other failure still defers cleanup.
+        if result.returncode and f"failed to scan {app}: -10814\n" not in result.stderr + "\n":
             raise SafetyError(f"Could not unregister obsolete application: {app}")
 
 
@@ -259,8 +261,10 @@ class Cleanup:
                     elif any(base == b or b in path.parents for b in self.build_roots) and "SparkleSDK" not in path.parts:
                         if "probe" in name.lower() and not any(w in name.lower() for w in EVIDENCE_WORDS):
                             with path.open("rb") as stream:
-                                if stream.read(4) in MACHO:
-                                    self.add(path, "compiled-probe")
+                                magic = stream.read(4)
+                            # Close the probe first, or the use check finds this process.
+                            if magic in MACHO:
+                                self.add(path, "compiled-probe")
         return self.entries
 
     def archive_records(self, entry):
