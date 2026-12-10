@@ -165,7 +165,7 @@ build/claude-usage-query-probe --live-subscription
 - `/Applications/QuotAI.app` 的版本、构建号及全部文件必须与该公开包一致。清理程序不会安装、替换或退出正在使用的正式版。
 - 从发布清单中确定上一正式版，而不是选择构建号较大的本地测试版；从其公开签名包逐文件核验回滚。缺少一致副本时，先在 `build/InstallBackups/` 保存并验证一份，再开始清理。
 
-通过后仅保留正式版和这一份回滚，清理项目及其 Git worktree 的重复应用、纯安装 ZIP、旧探针可执行文件、SwiftPM/Xcode 构建缓存。只对已存在的旧应用路径执行注销，不重置系统注册数据库。
+通过后仅保留正式版和这一份回滚，清理项目及其 Git worktree 的重复应用、纯安装 ZIP、旧探针可执行文件、SwiftPM/Xcode 构建缓存。只对已存在的旧应用路径执行注销，不重置系统注册数据库。从未注册过的副本（系统返回 `-10814`）视为无需注销；其他注销错误仍会暂缓清理。
 Xcode 的 Build/Test/Launch 日志、`.xcresult`，以及缓存中独立保存的 JSON/报告/截图/输入归档，会先复制到本次 `build/qa/release-<版本>/post-release-cleanup-*/Recovered-Build-Records/` 并核对哈希。
 历史数据、数据库、偏好与配置快照、验收日志、截图、报告、校验文件、数据/源码归档及已安装的 Sparkle 签名工具保留；不按整个 `build/qa/` 或 `build/InstallBackups/` 目录删除。
 发现疑似数据、正在使用的产物、较新的开发构建、符号链接或验证失败时保留对应内容并返回暂缓结果，记录具体原因。每次清理均保存计划、公开包校验和执行回执，重复运行不会改变保留副本。

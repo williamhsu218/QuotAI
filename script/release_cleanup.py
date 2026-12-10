@@ -87,7 +87,9 @@ class MacRuntime:
         # database or force-register the running host (which can affect intents).
         tool = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
         result = subprocess.run([tool, "-u", str(app)], capture_output=True, text=True)
-        if result.returncode:
+        # -10814 is kLSApplicationNotFoundErr: this copy was never registered, so
+        # there is nothing to remove. Any other failure still defers cleanup.
+        if result.returncode and f"failed to scan {app}: -10814\n" not in result.stderr + "\n":
             raise SafetyError(f"Could not unregister obsolete application: {app}")
 
 

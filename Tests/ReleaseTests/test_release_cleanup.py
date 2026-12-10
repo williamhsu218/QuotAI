@@ -13,7 +13,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "script"))
 import finalize_release as finalize
-from release_cleanup import APP_ID, Cleanup, SafetyError, digest, manifest
+from release_cleanup import APP_ID, Cleanup, MacRuntime, SafetyError, digest, manifest
 
 
 def app(path, build, version="3.0.5", payload=None, identifier=APP_ID):
@@ -311,6 +311,23 @@ class CleanupTests(unittest.TestCase):
                 finalize.public_proof("3.0.6", self.project, self.installed, self.base, self.receipt)
             download.assert_not_called()
         self.assertTrue(self.cache.exists())
+
+    def unregister_result(self, code, stderr):
+        result = subprocess.CompletedProcess([], code, stdout="", stderr=stderr)
+        with mock.patch("release_cleanup.subprocess.run", return_value=result):
+            MacRuntime().unregister(Path("/tmp/old/QuotAI.app"))
+
+    def test_never_registered_app_counts_as_unregistered(self):
+        self.unregister_result(0, "")
+        self.unregister_result(1, "failed to scan /tmp/old/QuotAI.app: -10814\n from spotlight")
+        self.unregister_result(1, "failed to scan /tmp/old/QuotAI.app: -10814")
+
+    def test_other_unregister_failures_still_defer(self):
+        for stderr in ("", "failed to scan /tmp/old/QuotAI.app: -10810\n from spotlight",
+                       "failed to scan /tmp/old/QuotAI.app: -108140",
+                       "failed to scan /tmp/other/QuotAI.app: -10814\n from spotlight"):
+            with self.subTest(stderr=stderr), self.assertRaises(SafetyError):
+                self.unregister_result(1, stderr)
 
     def test_finalize_shell_mode_does_not_build_tag_or_publish(self):
         fake = self.base / "shell-project/script"; fake.mkdir(parents=True)
