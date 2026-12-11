@@ -82,6 +82,7 @@
 "action.refresh" = "Refresh";
 "action.settings" = "Settings";
 "action.refresh_now" = "Refresh Now";
+"action.display_provider" = "Display Provider";
 "action.retry" = "Retry";
 "action.more" = "More";
 "action.check_updates_github" = "Check on GitHub";
