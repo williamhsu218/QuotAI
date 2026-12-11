@@ -5,6 +5,15 @@
     <link>https://github.com/williamhsu218/QuotAI/releases</link>
     <description>Signed QuotAI updates</description>
     <item>
+      <title>QuotAI 3.0.16</title>
+      <pubDate>Fri, 11 Dec 2026 05:56:59 +0000</pubDate>
+      <sparkle:version>79</sparkle:version>
+      <sparkle:shortVersionString>3.0.16</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <sparkle:releaseNotesLink>https://github.com/williamhsu218/QuotAI/releases/tag/v3.0.16</sparkle:releaseNotesLink>
+      <enclosure url="https://github.com/williamhsu218/QuotAI/releases/download/v3.0.16/QuotAI-3.0.16-macos-universal.zip" length="6462036" type="application/octet-stream" sparkle:edSignature="9qr0GzsTlODp+ZNihT+cX85MU/n2ZCM1rep9oUGgouFTOVcmuA0rdnRdOtwndBzVMwjiIrlCCkE1ldZzhmq3CA==" />
+    </item>
+    <item>
       <title>QuotAI 3.0.15</title>
       <pubDate>Thu, 10 Dec 2026 01:38:35 +0000</pubDate>
       <sparkle:version>78</sparkle:version>
