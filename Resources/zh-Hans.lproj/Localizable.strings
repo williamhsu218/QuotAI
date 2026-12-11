@@ -82,6 +82,7 @@
 "action.refresh" = "刷新";
 "action.settings" = "设置";
 "action.refresh_now" = "立即刷新";
+"action.display_provider" = "显示来源";
 "action.retry" = "重试";
 "action.more" = "更多";
 "action.check_updates_github" = "前往 GitHub 检查更新";
