@@ -1,6 +1,10 @@
 import Foundation
 
 public enum L10n {
+    static var cacheWriteWarning: String {
+        text("status.cache_write_failed", fallback: "Updated · Cache not saved")
+    }
+
     public static var isSimplifiedChinese: Bool {
         Bundle.main.preferredLocalizations.first?.hasPrefix("zh") == true
     }

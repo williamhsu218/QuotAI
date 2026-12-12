@@ -88,6 +88,14 @@ public final class QuotaProviderRegistry {
         plugin(for: resolve(saved))!.store
     }
 
+    /// A labelled action must never query the fallback if its target disappears.
+    func refreshIfVisible(_ provider: QuotaProvider) async {
+        guard visibleProviders.contains(provider), let target = plugin(for: provider)?.store,
+            !target.isLoading
+        else { return }
+        await target.userRefresh()
+    }
+
     public func invalidatePreferences() { preferenceRevision &+= 1 }
 
     public func startEnabledProviders() {

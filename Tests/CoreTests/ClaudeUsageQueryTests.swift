@@ -129,6 +129,10 @@ import Testing
         #expect(throws: ClaudeUsageQueryError.loginRequired) {
             try ClaudeUsageQueryParser.parse(input("Please log in", changes: ["is_error": true]), at: now)
         }
+        #expect(throws: ClaudeUsageQueryError.commandFailed) {
+            try ClaudeUsageQueryParser.parse(
+                input("Authentication service timed out", changes: ["is_error": true]), at: now)
+        }
     }
     @Test func invalidAndUnexpectedTextFailsClosed() throws {
         for text in [

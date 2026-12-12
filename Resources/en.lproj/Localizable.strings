@@ -81,7 +81,16 @@
 
 "action.refresh" = "Refresh";
 "action.settings" = "Settings";
-"action.refresh_now" = "Refresh Now";
+"action.refresh_provider" = "Refresh %@";
+"action.refresh_all" = "Refresh All";
+"action.refresh_after_login" = "Refresh after signing in";
+"action.antigravity_full_refresh" = "Full Antigravity Refresh";
+"action.retry_cache" = "Retry Saving Cache";
+"settings.refresh_includes_manual" = "Includes manual refresh for %@";
+"status.sign_in_to_resume" = "Paused · Sign in, then refresh";
+"status.waiting_for_login" = "Waiting for sign-in";
+"status.refresh_failed" = "Refresh failed";
+"status.cache_write_failed" = "Updated · Cache not saved";
 "action.display_provider" = "Display Provider";
 "action.retry" = "Retry";
 "action.more" = "More";
@@ -241,7 +250,6 @@
 "claude.query.historical" = "Previous query · refresh to update";
 "claude.query.completed" = "Claude usage updated";
 "claude.query.cache_unreadable" = "Local query cache could not be read. Refresh to query again.";
-"claude.query.cache_write_failed" = "Usage queried, but the local cache could not be saved.";
 "claude.query.window_reset_format" = "%@ · reset time passed, refresh usage";
 "claude.query.queried_format" = "Queried %@ · local Claude /usage";
 "claude.query.historical_detail" = "Previous query result · refresh to update";

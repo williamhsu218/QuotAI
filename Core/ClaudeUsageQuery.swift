@@ -56,9 +56,10 @@ public enum ClaudeUsageQueryParser {
             throw ClaudeUsageQueryError.invalidOutput
         }
         if root["is_error"] as? Bool == true {
-            if text.localizedCaseInsensitiveContains("log in") || text.localizedCaseInsensitiveContains("login")
-                || text.localizedCaseInsensitiveContains("authentication")
-            {
+            if [
+                "please log in", "please sign in", "not logged in", "not signed in", "run /login",
+                "authentication required", "login required", "sign-in required"
+            ].contains(where: text.localizedCaseInsensitiveContains) {
                 throw ClaudeUsageQueryError.loginRequired
             }
             throw ClaudeUsageQueryError.commandFailed

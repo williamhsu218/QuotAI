@@ -121,8 +121,18 @@ struct SettingsView: View {
         )
     }
 
-    private var isAnyProviderLoading: Bool {
-        registry.visibleProviders.contains { registry.store(for: $0).phase == .loading }
+    private func isAwaitingSignIn(_ provider: QuotaProvider) -> Bool {
+        switch provider {
+        case .antigravity: antigravityStore.awaitingCLISignIn
+        case .claudeCode: claudeCodeStore.awaitingCLISignIn
+        default: false
+        }
+    }
+
+    private func requiresManualRefresh(_ provider: QuotaProvider) -> Bool {
+        isAwaitingSignIn(provider)
+            || (provider == .antigravity && antigravityManualRefreshOnly)
+            || (provider == .claudeCode && claudeRefreshInterval == 0)
     }
 
     private var effectiveAntigravityRefreshInterval: TimeInterval {
@@ -272,22 +282,7 @@ struct SettingsView: View {
                     }
                     .disabled(!claudeCodeStore.isConnected)
 
-                    Divider().overlay(AppTheme.separator.opacity(0.5))
-
-                    HStack {
-                        Text(L10n.text("action.refresh", fallback: "Refresh"))
-                        Spacer()
-                        Button {
-                            refreshAllProviders()
-                        } label: {
-                            if isAnyProviderLoading {
-                                ProgressView().controlSize(.small)
-                            } else {
-                                Text(L10n.text("action.refresh_now", fallback: "Refresh Now"))
-                            }
-                        }
-                        .disabled(isAnyProviderLoading)
-                    }
+                    refreshAllRow
                 }
 
                 SettingsSection(title: L10n.text("settings.section.token_activity", fallback: "Token Activity Colors"))
@@ -304,14 +299,68 @@ struct SettingsView: View {
         for provider: QuotaProvider, selection: Binding<Selection>, @ViewBuilder options: () -> Options
     ) -> some View {
         let title = L10n.format("settings.auto_refresh_format", fallback: "%@ auto-refresh", provider.displayName)
+        let available = registry.visibleProviders.contains(provider)
+        let loading = available && registry.plugin(for: provider)?.store.isLoading == true
         return HStack {
-            Text(title).accessibilityHidden(true)
-            Spacer()
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).accessibilityHidden(true)
+                if available && isAwaitingSignIn(provider) {
+                    Text(L10n.text("status.sign_in_to_resume", fallback: "Paused · Sign in, then refresh"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Spacer(minLength: 4)
             Picker(title, selection: selection, content: options)
                 .labelsHidden()
                 .accessibilityLabel(title)
                 .accessibilityIdentifier("settings.refresh.\(provider.rawValue)")
                 .frame(width: 150)
+            Button {
+                Task { await registry.refreshIfVisible(provider) }
+            } label: {
+                Group {
+                    if loading {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Image(systemName: "arrow.clockwise")
+                    }
+                }
+                .frame(width: 22, height: 20)
+            }
+            .buttonStyle(.borderless)
+            .disabled(!available || loading)
+            .accessibilityLabel(provider.refreshTitle)
+            .accessibilityIdentifier("settings.refreshNow.\(provider.rawValue)")
+            .help(provider.refreshTitle)
+        }
+    }
+
+    @ViewBuilder private var refreshAllRow: some View {
+        let targets = registry.visibleProviders
+        if targets.count > 1 {
+            let manual = targets.filter(requiresManualRefresh)
+            let summary =
+                manual.isEmpty
+                ? targets.map(\.displayName).joined(separator: " · ")
+                : L10n.format(
+                    "settings.refresh_includes_manual", fallback: "Includes manual refresh for %@",
+                    manual.map(\.displayName).joined(separator: L10n.isSimplifiedChinese ? "、" : ", "))
+            Divider().overlay(AppTheme.separator.opacity(0.5))
+            HStack {
+                Text(summary)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 4)
+                Button(L10n.text("action.refresh_all", fallback: "Refresh All")) {
+                    for provider in targets {
+                        Task { await registry.refreshIfVisible(provider) }
+                    }
+                }
+                .disabled(targets.contains { registry.store(for: $0).isLoading })
+                .accessibilityIdentifier("settings.refreshAll")
+            }
         }
     }
 
@@ -677,13 +726,15 @@ struct SettingsView: View {
 
                 Label(
                     claudeCodeStore.configurationStatusMessage,
-                    systemImage: claudeCodeStore.isConnected ? "checkmark.circle" : "circle.dashed"
+                    systemImage: claudeCodeStore.awaitingCLISignIn
+                        ? "person.crop.circle.badge.exclamationmark"
+                        : claudeCodeStore.isConnected ? "checkmark.circle" : "circle.dashed"
                 )
                 .font(.system(size: AppTheme.TypeSize.caption))
                 .foregroundStyle(AppTheme.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
 
-                if claudeCodeStore.isEnabled {
+                if claudeCodeStore.isEnabled && !claudeCodeStore.awaitingCLISignIn {
                     Text(claudeCodeStore.statusMessage(at: Date()))
                         .font(.system(size: AppTheme.TypeSize.small))
                         .foregroundStyle(AppTheme.secondaryText)
@@ -835,13 +886,6 @@ struct SettingsView: View {
             name: .menuBarQuotaPreferencesDidChange,
             object: nil
         )
-    }
-
-    private func refreshAllProviders() {
-        for provider in registry.visibleProviders {
-            let source = registry.store(for: provider)
-            Task { await source.userRefresh() }
-        }
     }
 
     private func refreshLaunchAtLogin() {

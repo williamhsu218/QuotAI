@@ -94,8 +94,24 @@ actor SubscriptionCounter {
         let actualPlan = try await ClaudeUsageQueryClient.fetchSubscription(executable: auth)
         precondition(actualPlan == .pro)
         let loggedOut = try fixture("logged-out", body: "print('{\"loggedIn\":false}')\nsys.exit(1)\n")
-        let absentPlan = try await ClaudeUsageQueryClient.fetchSubscription(executable: loggedOut)
-        precondition(absentPlan == nil)
+        do {
+            _ = try await ClaudeUsageQueryClient.fetchSubscription(executable: loggedOut)
+            fatalError("Expected explicit logout")
+        } catch ClaudeUsageQueryError.loginRequired {}
+        let signIn = try fixture(
+            "login-required",
+            body: #"print('{"type":"result","is_error":true,"result":"Please run /login"}')"# + "\nsys.exit(1)\n")
+        do {
+            _ = try await ClaudeUsageQueryClient.fetch(executable: signIn)
+            fatalError("Expected a structured login error on nonzero exit")
+        } catch ClaudeUsageQueryError.loginRequired {}
+        let rejected = try fixture(
+            "nonzero-with-result",
+            body: "sys.stdout.buffer.write(base64.b64decode('\(data.base64EncodedString())'))\nsys.exit(1)\n")
+        do {
+            _ = try await ClaudeUsageQueryClient.fetch(executable: rejected)
+            fatalError("Unexpected success from nonzero exit")
+        } catch ClaudeUsageQueryError.commandFailed {}
         var inactiveEnvelope = try JSONSerialization.jsonObject(with: data) as! [String: Any]
         inactiveEnvelope["result"] = "Current session: 0% used\nCurrent week (all models): 0% used"
         let inactiveData = try JSONSerialization.data(withJSONObject: inactiveEnvelope)

@@ -12,6 +12,8 @@ final class ClaudeCodeUsageStore: QuotaProviderStore {
     private(set) var executable: URL?
     private(set) var migrationWarning = ""
     private(set) var isCached = false
+    private(set) var cacheWriteFailed = false
+    private(set) var awaitingCLISignIn = false
     private(set) var subscriptionPlan: ClaudeCodeSubscriptionPlan?
     private(set) var isSubscriptionCached = false
     /// Advances when a shown window reaches its reset or staleness deadline,
@@ -26,6 +28,7 @@ final class ClaudeCodeUsageStore: QuotaProviderStore {
     @ObservationIgnored private let locateExecutable: @Sendable () -> URL?
     @ObservationIgnored private var didStart = false
     @ObservationIgnored private var queryTask: Task<ClaudeCodeQuotaSnapshot, Error>?
+    @ObservationIgnored private var automaticQuery = false
     @ObservationIgnored private var requestID = UUID()
     @ObservationIgnored private var displayDeadlineTask: Task<Void, Never>?
     @ObservationIgnored private var subscriptionTask: Task<ClaudeCodeSubscriptionPlan?, Error>?
@@ -71,6 +74,7 @@ final class ClaudeCodeUsageStore: QuotaProviderStore {
     }
 
     var isConnected: Bool { isEnabled && isInstalled }
+    var automaticRefreshAllowed: Bool { isConnected && !awaitingCLISignIn }
     var isLoading: Bool { phase == .loading }
     var hasQueryCache: Bool {
         previewMode
@@ -86,11 +90,12 @@ final class ClaudeCodeUsageStore: QuotaProviderStore {
     var expiryReferenceDate: Date? { Date() }
     var configurationStatusMessage: String {
         if !isInstalled { return ClaudeUsageQueryError.cliMissing.localizedDescription }
+        if awaitingCLISignIn { return ClaudeUsageQueryError.loginRequired.localizedDescription }
         return L10n.text("claude.query.cli_ready", fallback: "Claude CLI detected; login is checked when you refresh.")
     }
     func isHistorical(at now: Date) -> Bool {
         if case .failed = phase { return true }
-        return isCached || snapshot?.isHistorical(at: now) == true
+        return awaitingCLISignIn || isCached || snapshot?.isHistorical(at: now) == true
     }
     func statusMessage(at now: Date) -> String {
         switch phase {
@@ -98,6 +103,8 @@ final class ClaudeCodeUsageStore: QuotaProviderStore {
         case .failed(let message): return message
         case .idle, .ready: break
         }
+        if awaitingCLISignIn { return ClaudeUsageQueryError.loginRequired.localizedDescription }
+        if cacheWriteFailed { return L10n.cacheWriteWarning }
         guard let snapshot else {
             return L10n.text("claude.query.waiting", fallback: "Click Refresh to query Claude usage")
         }
@@ -150,12 +157,19 @@ final class ClaudeCodeUsageStore: QuotaProviderStore {
         snapshot = nil
         phase = .idle
         isCached = false
+        cacheWriteFailed = false
         subscriptionPlan = nil
         isSubscriptionCached = false
     }
     func userRefresh() async {
-        guard !previewMode else { return }
-        guard !isLoading else { return }
+        await refresh(manual: true)
+    }
+    func automaticRefresh() async {
+        guard automaticRefreshAllowed else { return }
+        await refresh(manual: false)
+    }
+    private func refresh(manual: Bool) async {
+        guard !previewMode, !isLoading, !Task.isCancelled else { return }
         reloadInstallation()
         guard isEnabled else { return }
         guard executable != nil else {
@@ -164,28 +178,30 @@ final class ClaudeCodeUsageStore: QuotaProviderStore {
         }
         let id = UUID()
         requestID = id
+        automaticQuery = !manual
         phase = .loading
-        let task = Task {
-            await refreshSubscription()
-            try Task.checkCancellation()
-            return try await query()
-        }
-        queryTask = task
         do {
+            // Join a startup check before yielding to another main-actor task.
+            try await refreshSubscription()
+            guard requestID == id, isEnabled else { return }
+            try Task.checkCancellation()
+            let task = Task { [query] in
+                try Task.checkCancellation()
+                return try await query()
+            }
+            queryTask = task
             let result = try await task.value
             guard requestID == id, isEnabled else { return }
             snapshot = result
             isCached = false
+            if manual { awaitingCLISignIn = false }
             phase = .ready
-            do { try ClaudeUsageQueryCache.write(result, to: cacheURL) } catch {
-                phase = .failed(
-                    L10n.text(
-                        "claude.query.cache_write_failed",
-                        fallback: "Usage queried, but the local cache could not be saved."))
-            }
+            saveToCache(result)
         } catch {
             guard requestID == id, isEnabled else { return }
-            if error is CancellationError {
+            if case ClaudeUsageQueryError.loginRequired = error {
+                pauseForSignIn()
+            } else if error is CancellationError {
                 phase = snapshot == nil ? .idle : .ready
             } else {
                 phase = .failed(error.localizedDescription)
@@ -193,14 +209,38 @@ final class ClaudeCodeUsageStore: QuotaProviderStore {
         }
         guard requestID == id else { return }
         queryTask = nil
+        automaticQuery = false
         scheduleDisplayDeadline()
+    }
+    private func pauseForSignIn() {
+        awaitingCLISignIn = true
+        phase = .failed(ClaudeUsageQueryError.loginRequired.localizedDescription)
+        subscriptionPlan = nil
+        isSubscriptionCached = false
+        try? ClaudeCodeSubscriptionCache.clear(at: subscriptionCacheURL)
+    }
+    private func saveToCache(_ result: ClaudeCodeQuotaSnapshot) {
+        do {
+            try ClaudeUsageQueryCache.write(result, to: cacheURL)
+            cacheWriteFailed = false
+        } catch {
+            cacheWriteFailed = true
+        }
+    }
+    func retryCacheWrite() async {
+        guard !previewMode, cacheWriteFailed, !isLoading, let snapshot else { return }
+        saveToCache(snapshot)
+    }
+    func cancelAutomaticRefresh() {
+        if automaticQuery { cancelRefresh() }
     }
     func cancelRefresh() {
         cancelSubscriptionRefresh()
-        guard queryTask != nil else { return }
+        guard isLoading else { return }
         requestID = UUID()
         queryTask?.cancel()
         queryTask = nil
+        automaticQuery = false
         phase = snapshot == nil ? .idle : .ready
     }
     func enable() throws {
@@ -222,6 +262,7 @@ final class ClaudeCodeUsageStore: QuotaProviderStore {
         try ClaudeCodeSubscriptionCache.clear(at: subscriptionCacheURL)
         snapshot = nil
         isCached = false
+        cacheWriteFailed = false
         phase = .idle
         subscriptionPlan = nil
         isSubscriptionCached = false
@@ -231,10 +272,10 @@ final class ClaudeCodeUsageStore: QuotaProviderStore {
         let generation = subscriptionRequestID
         Task { [weak self] in
             guard let self, self.subscriptionRequestID == generation else { return }
-            await self.refreshSubscription()
+            try? await self.refreshSubscription()
         }
     }
-    private func refreshSubscription() async {
+    private func refreshSubscription() async throws {
         guard isConnected else { return }
         let id: UUID
         let task: Task<ClaudeCodeSubscriptionPlan?, Error>
@@ -244,8 +285,17 @@ final class ClaudeCodeUsageStore: QuotaProviderStore {
         } else {
             id = UUID()
             subscriptionRequestID = id
-            task = Task { try await subscriptionQuery() }
+            task = Task { [subscriptionQuery] in
+                try Task.checkCancellation()
+                return try await subscriptionQuery()
+            }
             subscriptionTask = task
+        }
+        defer {
+            if subscriptionRequestID == id {
+                subscriptionTask = nil
+                subscriptionRequestID = UUID()
+            }
         }
         do {
             let plan = try await task.value
@@ -255,13 +305,15 @@ final class ClaudeCodeUsageStore: QuotaProviderStore {
             // A missing, unknown or non-subscription login replaces the old
             // plan. Auth-command failures retain the explicitly cached name.
             try? ClaudeCodeSubscriptionCache.write(plan, to: subscriptionCacheURL)
+        } catch ClaudeUsageQueryError.loginRequired {
+            // Startup and a refresh can share this task. Every waiter must see
+            // the denial, even if the first waiter already cleared the task.
+            if subscriptionRequestID == id, isConnected, !isLoading { pauseForSignIn() }
+            throw ClaudeUsageQueryError.loginRequired
         } catch {
             guard subscriptionRequestID == id, isConnected else { return }
             isSubscriptionCached = subscriptionPlan != nil
         }
-        guard subscriptionRequestID == id else { return }
-        subscriptionTask = nil
-        subscriptionRequestID = UUID()
     }
     private func cancelSubscriptionRefresh() {
         subscriptionRequestID = UUID()
@@ -284,6 +336,12 @@ final class ClaudeCodeUsageStore: QuotaProviderStore {
     private func configurePreview(_ scenario: String) {
         isInstalled = true
         isEnabled = true
+        if scenario == "signin" {
+            awaitingCLISignIn = true
+            phase = .failed(ClaudeUsageQueryError.loginRequired.localizedDescription)
+            return
+        }
+        cacheWriteFailed = scenario == "cache-failure"
         phase = .ready
         subscriptionPlan = .pro
         guard scenario != "waiting" else {
@@ -309,7 +367,9 @@ final class ClaudeCodeUsageStore: QuotaProviderStore {
         snapshot = ClaudeCodeQuotaSnapshot(
             fiveHour: scenario == "weekly" ? nil : five, sevenDay: scenario == "single" ? nil : seven,
             sessionFingerprint: "usage-query", lastCallbackAt: received, source: .usageQuery)
-        if scenario == "conflict" { phase = .failed(ClaudeUsageQueryError.timeout.localizedDescription) }
+        if scenario == "conflict" || scenario == "timeout" {
+            phase = .failed(ClaudeUsageQueryError.timeout.localizedDescription)
+        }
         if scenario == "unavailable" { phase = .failed(ClaudeUsageQueryError.noQuota.localizedDescription) }
     }
 }

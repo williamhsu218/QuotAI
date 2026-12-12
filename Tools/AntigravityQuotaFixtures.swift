@@ -38,10 +38,11 @@ enum AntigravityQuotaFixtures {
                 ? .unavailable : scenario == "argon-unknown" ? .unknown : .available)
     }
 
-    static func failure(_ scenario: String) -> String? {
-        scenario == "failed"
-            ? L10n.text(
-                "error.antigravity.quota_unavailable", fallback: "Antigravity quota is temporarily unavailable.")
-            : nil
+    static func failure(_ scenario: String) -> AntigravityQuotaClientError? {
+        switch scenario {
+        case "signin": .cliAuthenticationRequired
+        case "failed": .cliQueryFailed
+        default: nil
+        }
     }
 }

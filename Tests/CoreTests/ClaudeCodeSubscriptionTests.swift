@@ -26,9 +26,9 @@ import Testing
         #expect(try ClaudeCodeSubscriptionParser.parse(status(["subscriptionType": "team"])) == .team)
     }
 
-    @Test func absentAndNonSubscriptionLoginsClearThePlan() throws {
+    @Test func signedInWithoutRecognizedSubscriptionClearsThePlan() throws {
         let statuses: [[String: Any]] = [
-            ["loggedIn": false], ["subscriptionType": NSNull()], ["subscriptionType": "unknown"],
+            ["subscriptionType": NSNull()], ["subscriptionType": "unknown"],
             ["subscriptionType": "new-unverified-plan"], ["authMethod": "api_key"],
             ["authMethod": "oauth_token"], ["authMethod": "third_party"], ["apiProvider": "bedrock"],
             ["apiProvider": NSNull()]
@@ -36,7 +36,14 @@ import Testing
         for changes in statuses {
             #expect(try ClaudeCodeSubscriptionParser.parse(status(changes)) == nil)
         }
-        #expect(try ClaudeCodeSubscriptionParser.parse(Data(#"{"loggedIn":false}"#.utf8)) == nil)
+    }
+
+    @Test func explicitLogoutIsDifferentFromAnUnknownPlan() throws {
+        for data in [try status(["loggedIn": false]), Data(#"{"loggedIn":false}"#.utf8)] {
+            #expect(throws: ClaudeUsageQueryError.loginRequired) {
+                try ClaudeCodeSubscriptionParser.parse(data)
+            }
+        }
     }
 
     @Test func invalidAuthOutputIsNotAPlan() throws {

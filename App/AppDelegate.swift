@@ -19,6 +19,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
     /// reflected even when no store value changes.
     private var statusItemClock: Timer?
 
+    private lazy var refreshMenuItem: NSMenuItem = {
+        let item = NSMenuItem(title: "", action: #selector(refreshFromQuickMenu(_:)), keyEquivalent: "")
+        item.target = self
+        return item
+    }()
+
     private lazy var displayProviderMenuItem: NSMenuItem = {
         let title = L10n.text("action.display_provider", fallback: "Display Provider")
         let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
@@ -46,17 +52,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
         )
         menu.addItem(stayAwakeItem)
 
-        let refreshItem = NSMenuItem(
-            title: L10n.text("action.refresh_now", fallback: "Refresh Now"),
-            action: #selector(refreshFromQuickMenu),
-            keyEquivalent: ""
-        )
-        refreshItem.target = self
-        refreshItem.image = quickMenuImage(
-            systemName: "arrow.clockwise",
-            accessibilityDescription: L10n.text("action.refresh_now", fallback: "Refresh Now")
-        )
-        menu.addItem(refreshItem)
+        menu.addItem(refreshMenuItem)
         menu.addItem(displayProviderMenuItem)
 
         menu.addItem(.separator())
@@ -201,15 +197,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
 
     func menuWillOpen(_ menu: NSMenu) {
         guard menu === quickMenu else { return }
-        let items = menu.items
-        items[0].state = stayAwakeStore.isActive ? .on : .off
-        items[1].isEnabled = !isEffectiveMenuBarProviderLoading
+        menu.items[0].state = stayAwakeStore.isActive ? .on : .off
+        let selectedProvider = effectiveMenuBarQuotaProvider
+        refreshMenuItem.title = selectedProvider.refreshTitle
+        refreshMenuItem.representedObject = selectedProvider.rawValue
+        refreshMenuItem.isEnabled = !registry.store(for: selectedProvider).isLoading
+        refreshMenuItem.image = quickMenuImage(
+            systemName: "arrow.clockwise", accessibilityDescription: refreshMenuItem.title)
 
         let providers = registry.visibleProviders
         displayProviderMenuItem.isHidden = providers.count < 2
         guard let submenu = displayProviderMenuItem.submenu else { return }
         submenu.removeAllItems()
-        let selectedProvider = effectiveMenuBarQuotaProvider
         for provider in providers {
             let title = registry.plugin(for: provider)?.descriptor.title ?? provider.displayName
             let choice = submenu.addItem(
@@ -294,12 +293,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
         )
     }
 
-    @objc private func refreshFromQuickMenu() {
-        let target = registry.store(for: effectiveMenuBarQuotaProvider)
-        Task { await target.userRefresh() }
-        logger.info(
-            "Requested quota refresh from quick menu; provider=\(self.effectiveMenuBarQuotaProvider.rawValue, privacy: .public)"
-        )
+    @objc private func refreshFromQuickMenu(_ item: NSMenuItem) {
+        guard let raw = item.representedObject as? String, let provider = QuotaProvider(rawValue: raw) else { return }
+        Task { [registry] in await registry.refreshIfVisible(provider) }
     }
 
     @objc private func selectMenuBarProviderFromQuickMenu(_ item: NSMenuItem) {
@@ -498,10 +494,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
 
     private var effectiveMenuBarQuotaProvider: QuotaProvider {
         registry.resolve(menuBarQuotaProvider)
-    }
-
-    private var isEffectiveMenuBarProviderLoading: Bool {
-        registry.store(for: effectiveMenuBarQuotaProvider).isLoading
     }
 
     private var menuBarPresentation: MenuBarPresentation {

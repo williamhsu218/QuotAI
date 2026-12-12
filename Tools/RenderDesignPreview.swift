@@ -42,6 +42,9 @@ struct RenderDesignPreview {
         }
         UserDefaults.standard.set(true, forKey: DefaultsKey.antigravityIntegration)
         UserDefaults.standard.set(
+            CommandLine.arguments.contains("--manual"),
+            forKey: DefaultsKey.antigravityManualRefreshOnly)
+        UserDefaults.standard.set(
             MenuBarQuotaDisplayMode.both.rawValue,
             forKey: DefaultsKey.menuBarDisplayMode)
 
@@ -121,10 +124,10 @@ struct RenderDesignPreview {
                 .environment(\.colorScheme, colorScheme)
                 .environment(\.nativeGlassRenderingEnabled, false)
                 .frame(width: size.width, height: size.height),
-                size: size
+                size: size, nativeControls: true
             )
         } else {
-            let size = CGSize(width: 520, height: 760)
+            let size = CGSize(width: 520, height: 880)
             try write(
                 DesignPreviewView(
                     store: store,
@@ -136,7 +139,7 @@ struct RenderDesignPreview {
                 .environment(\.nativeGlassRenderingEnabled, false)
                 .environment(\.designPreviewRendering, true)
                 .frame(width: size.width, height: size.height),
-                size: size
+                size: size, nativeControls: true
             )
         }
     }
@@ -287,7 +290,30 @@ struct RenderDesignPreview {
         )
     }
 
-    private static func write<Content: View>(_ content: Content, size: CGSize) throws {
+    private static func write<Content: View>(_ content: Content, size: CGSize, nativeControls: Bool = false) throws {
+        // ImageRenderer substitutes placeholders for AppKit pickers and buttons.
+        // Render the actual panel and settings controls in an offscreen window.
+        if nativeControls {
+            let rect = NSRect(origin: .zero, size: size)
+            let window = NSWindow(contentRect: rect, styleMask: [.borderless], backing: .buffered, defer: false)
+            window.appearance = NSApplication.shared.appearance
+            let view = NSHostingView(rootView: content)
+            view.frame = rect
+            window.contentView = view
+            window.setContentSize(size)
+            window.layoutIfNeeded()
+            RunLoop.current.run(until: Date().addingTimeInterval(0.4))
+            view.layoutSubtreeIfNeeded()
+            guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
+                throw CocoaError(.fileWriteUnknown)
+            }
+            view.cacheDisplay(in: view.bounds, to: bitmap)
+            guard let png = bitmap.representation(using: .png, properties: [:]) else {
+                throw CocoaError(.fileWriteUnknown)
+            }
+            try png.write(to: URL(fileURLWithPath: CommandLine.arguments[1]), options: .atomic)
+            return
+        }
         let renderer = ImageRenderer(content: content)
         renderer.proposedSize = ProposedViewSize(size)
         renderer.scale = 2

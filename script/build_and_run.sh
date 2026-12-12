@@ -224,6 +224,89 @@ PLIST
   /usr/bin/open -n "$preview_bundle" --args "${preview_arguments[@]}"
 }
 
+# Reuse the binary within a single run only. Independent invocations always
+# build from the current checkout.
+preview_renderer_ready=false
+ensure_preview_renderer() {
+  if [[ "$preview_renderer_ready" == true ]]; then return; fi
+  local bundle="$BUILD_ROOT/qa/RenderDesignPreview.app"
+  rm -rf "$bundle"
+  build_preview_renderer "$bundle" com.willhsu.QuotAI.renderer
+  preview_renderer_ready=true
+}
+
+build_preview_renderer() {
+  local renderer_bundle="$1"
+  local bundle_id="$2"
+  local renderer_contents="$renderer_bundle/Contents"
+  local renderer_macos="$renderer_contents/MacOS"
+  local renderer_resources="$renderer_contents/Resources"
+  local renderer="$renderer_macos/RenderDesignPreview"
+  mkdir -p "$renderer_macos" "$renderer_resources"
+  cp -R "$ROOT_DIR/Resources/en.lproj" "$renderer_resources/"
+  cp -R "$ROOT_DIR/Resources/zh-Hans.lproj" "$renderer_resources/"
+  cp "$ROOT_DIR/Design/AppMark-master.png" "$renderer_resources/"
+  cp "$ROOT_DIR/Design/CodexMark-master.png" "$renderer_resources/"
+  cp "$ROOT_DIR/Design/ClaudeMark-master.png" "$renderer_resources/"
+  cp "$ROOT_DIR/Assets.xcassets/AntigravityMark.imageset/AntigravityMark.png" "$renderer_resources/"
+  cp "$ROOT_DIR"/Widgets/ProviderAssets/*.png "$renderer_resources/"
+  xcrun swiftc \
+    -parse-as-library \
+    -target "$(uname -m)-apple-macosx14.0" \
+    -o "$renderer" \
+    "$ROOT_DIR"/Core/*.swift \
+    "$ROOT_DIR"/Core/Services/*.swift \
+    "$ROOT_DIR"/Core/Stores/*.swift \
+    "$ROOT_DIR"/Core/Support/*.swift \
+    "$ROOT_DIR"/Core/Features/*.swift \
+    "$ROOT_DIR"/Core/Widget/*.swift \
+    "$ROOT_DIR"/App/Support/*.swift \
+    "$ROOT_DIR"/App/Views/*.swift \
+    "$ROOT_DIR"/Tools/RenderDesignPreview.swift \
+    "$ROOT_DIR"/Tools/AntigravityQuotaFixtures.swift \
+    -framework SwiftUI \
+    -framework AppKit
+
+  cat >"$renderer_contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleExecutable</key>
+  <string>RenderDesignPreview</string>
+  <key>CFBundleIdentifier</key>
+  <string>$bundle_id</string>
+  <key>CFBundleName</key>
+  <string>QuotAI Renderer</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+  <key>CFBundleDevelopmentRegion</key>
+  <string>en</string>
+  <key>CFBundleLocalizations</key>
+  <array>
+    <string>en</string>
+    <string>zh-Hans</string>
+  </array>
+</dict>
+</plist>
+PLIST
+}
+
+render_token_themes() {
+  local renderer="$1" language="$2" output_root="$3"
+  local theme appearance output arguments
+  mkdir -p "$output_root"
+  for theme in ocean emerald violet amber; do
+    for appearance in light dark; do
+      output="$output_root/token-themes-$theme-$language-$appearance.png"
+      arguments=("$output" --token-themes "--token-theme=$theme" -AppleLanguages "($language)")
+      if [[ "$appearance" == "dark" ]]; then arguments+=(--dark); fi
+      "$renderer" "${arguments[@]}"
+      echo "$output"
+    done
+  done
+}
+
 render_preview() {
   local qa_root="$BUILD_ROOT/qa"
   local language="${1:-en}"
@@ -231,10 +314,7 @@ render_preview() {
   local provider="${3:-codex}"
   local scenario="${4:-standard}"
   local renderer_bundle="$qa_root/RenderDesignPreview.app"
-  local renderer_contents="$renderer_bundle/Contents"
-  local renderer_macos="$renderer_contents/MacOS"
-  local renderer_resources="$renderer_contents/Resources"
-  local renderer="$renderer_macos/RenderDesignPreview"
+  local renderer="$renderer_bundle/Contents/MacOS/RenderDesignPreview"
   local output="$qa_root/implementation-$language-$appearance.png"
 
   case "$language" in
@@ -276,7 +356,14 @@ render_preview() {
       fi
       output="$qa_root/implementation-$language-$appearance-antigravity-$scenario.png"
       ;;
-    standard|recent|waiting|stale|single|weekly|inactive|expired)
+    signin)
+      if [[ "$provider" == codex ]]; then
+        echo "signin requires Claude or Antigravity" >&2
+        exit 2
+      fi
+      output="$qa_root/implementation-$language-$appearance-$provider-signin.png"
+      ;;
+    standard|recent|waiting|stale|single|weekly|inactive|expired|timeout|cache-failure)
       if [[ "$scenario" != "standard" && "$provider" != "claude" ]]; then
         echo "report scenarios require Claude" >&2
         exit 2
@@ -295,56 +382,7 @@ render_preview() {
       ;;
   esac
 
-  rm -rf "$renderer_bundle"
-  mkdir -p "$renderer_macos" "$renderer_resources"
-  cp -R "$ROOT_DIR/Resources/en.lproj" "$renderer_resources/"
-  cp -R "$ROOT_DIR/Resources/zh-Hans.lproj" "$renderer_resources/"
-  cp "$ROOT_DIR/Design/AppMark-master.png" "$renderer_resources/"
-  cp "$ROOT_DIR/Design/CodexMark-master.png" "$renderer_resources/"
-  cp "$ROOT_DIR/Design/ClaudeMark-master.png" "$renderer_resources/"
-  cp "$ROOT_DIR/Assets.xcassets/AntigravityMark.imageset/AntigravityMark.png" "$renderer_resources/"
-  cp "$ROOT_DIR"/Widgets/ProviderAssets/*.png "$renderer_resources/"
-  xcrun swiftc \
-    -parse-as-library \
-    -target arm64-apple-macosx14.0 \
-    -o "$renderer" \
-    "$ROOT_DIR"/Core/*.swift \
-    "$ROOT_DIR"/Core/Services/*.swift \
-    "$ROOT_DIR"/Core/Stores/*.swift \
-    "$ROOT_DIR"/Core/Support/*.swift \
-    "$ROOT_DIR"/Core/Features/*.swift \
-    "$ROOT_DIR"/Core/Widget/*.swift \
-    "$ROOT_DIR"/App/Support/*.swift \
-    "$ROOT_DIR"/App/Views/*.swift \
-    "$ROOT_DIR"/Tools/RenderDesignPreview.swift \
-    "$ROOT_DIR"/Tools/AntigravityQuotaFixtures.swift \
-    -framework SwiftUI \
-    -framework AppKit
-
-  cat >"$renderer_contents/Info.plist" <<PLIST
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>CFBundleExecutable</key>
-  <string>RenderDesignPreview</string>
-  <key>CFBundleIdentifier</key>
-  <string>com.willhsu.QuotAI.renderer</string>
-  <key>CFBundleName</key>
-  <string>QuotAI Renderer</string>
-  <key>CFBundlePackageType</key>
-  <string>APPL</string>
-  <key>CFBundleDevelopmentRegion</key>
-  <string>en</string>
-  <key>CFBundleLocalizations</key>
-  <array>
-    <string>en</string>
-    <string>zh-Hans</string>
-  </array>
-</dict>
-</plist>
-PLIST
-
+  ensure_preview_renderer
   local renderer_arguments=("$output")
   [[ "$provider" == "antigravity" ]] && renderer_arguments+=(--antigravity "--ag-state=${scenario/standard/available}")
   [[ "$provider" == "claude" ]] && renderer_arguments+=(--claude "--claude-state=${scenario/standard/recent}")
@@ -386,7 +424,9 @@ render_settings() {
     output="${output%.png}-$settings_tab.png"
   fi
 
-  render_preview "$language" "$appearance" "$provider" >/dev/null
+  case "$language" in en|zh-Hans) ;; *) echo "invalid language" >&2; exit 2 ;; esac
+  case "$appearance" in light|dark) ;; *) echo "invalid appearance" >&2; exit 2 ;; esac
+  ensure_preview_renderer
   [[ "$appearance" == "dark" ]] && settings_arguments+=(--dark)
   [[ "$provider" == "antigravity" ]] && settings_arguments+=(--antigravity)
   [[ "$provider" == "claude" ]] && settings_arguments+=(--claude)
@@ -433,6 +473,27 @@ case "$MODE" in
   --preview|preview)
     build_preview "${2:-panel}" "${3:-general}" "${4:-system}" "${5:-codex}" "${6:-recent}"
     ;;
+  --render-ci)
+    render_preview en light codex
+    render_preview zh-Hans dark claude recent
+    render_preview en light antigravity
+    render_preview zh-Hans light claude timeout
+    render_preview en dark claude signin
+    render_preview zh-Hans dark antigravity signin
+    render_preview zh-Hans light claude cache-failure
+    render_settings en light codex general
+    renderer="$BUILD_ROOT/qa/RenderDesignPreview.app/Contents/MacOS/RenderDesignPreview"
+    "$renderer" "$BUILD_ROOT/qa/settings-zh-Hans-dark-manual.png" --settings --manual --dark -AppleLanguages "(zh-Hans)"
+    render_token_themes "$renderer" en "$BUILD_ROOT/qa"
+    ;;
+  --render-token-themes)
+    language="${2:-en}"
+    case "$language" in en|zh-Hans) ;; *) echo "invalid language" >&2; exit 2 ;; esac
+    output_root="${3:-$BUILD_ROOT/TokenThemePreview}"
+    theme_bundle="$output_root/TokenThemeRenderer.app"
+    build_preview_renderer "$theme_bundle" com.willhsu.QuotAI.token-theme-renderer
+    render_token_themes "$theme_bundle/Contents/MacOS/RenderDesignPreview" "$language" "$output_root"
+    ;;
   --render-preview|render-preview)
     render_preview "${2:-en}" "${3:-light}" "${4:-codex}" "${5:-standard}"
     ;;
@@ -456,7 +517,7 @@ case "$MODE" in
     package_release
     ;;
   *)
-    echo "usage: $0 [run|--debug|--logs|--telemetry|--verify|--preview [panel|settings|history] [general|menuBar|providers|features|about] [system|light|dark]|--render-preview [en|zh-Hans] [light|dark] [codex|antigravity|claude] [standard|sparse|recent|waiting|stale|single|weekly|inactive|expired]|--render-settings [en|zh-Hans] [light|dark] [codex|antigravity|claude] [general|menuBar|providers|features|about]|--package-release]" >&2
+    echo "usage: $0 [run|--debug|--logs|--telemetry|--verify|--preview [panel|settings|history] [general|menuBar|providers|features|about] [system|light|dark]|--render-ci|--render-token-themes [en|zh-Hans] [output]|--render-preview [en|zh-Hans] [light|dark] [codex|antigravity|claude] [standard|sparse|recent|waiting|stale|single|weekly|inactive|expired|signin|timeout|cache-failure]|--render-settings [en|zh-Hans] [light|dark] [codex|antigravity|claude] [general|menuBar|providers|features|about]|--package-release]" >&2
     exit 2
     ;;
 esac

@@ -9,7 +9,7 @@ enum ClaudeUsageQueryClient {
                 "--settings", "{\"disableAllHooks\":true,\"promptSuggestionEnabled\":false}",
                 "--strict-mcp-config", "--mcp-config", "{\"mcpServers\":{}}", "--tools", ""
             ],
-            outputLimit: ClaudeUsageQueryParser.outputLimit)
+            outputLimit: ClaudeUsageQueryParser.outputLimit, captureUsageFailure: true)
         return try ClaudeUsageQueryParser.parse(data, at: Date())
     }
 
@@ -25,7 +25,7 @@ enum ClaudeUsageQueryClient {
 
     private static func execute(
         executable: URL?, timeout: TimeInterval, arguments: [String],
-        outputLimit: Int, acceptedExitCodes: [Int32] = [0]
+        outputLimit: Int, acceptedExitCodes: [Int32] = [0], captureUsageFailure: Bool = false
     ) async throws -> Data {
         guard let executable = executable ?? ClaudeUsageBinaryLocator.locate() else {
             throw ClaudeUsageQueryError.cliMissing
@@ -40,6 +40,7 @@ enum ClaudeUsageQueryClient {
             return try await ProcessIO.capture(
                 executable: executable, arguments: arguments, environment: environment,
                 timeout: timeout, outputLimit: outputLimit, acceptedExitCodes: acceptedExitCodes,
+                captureDiagnostics: captureUsageFailure,
                 on: DispatchQueue(label: "com.willhsu.QuotAI.claude-io", qos: .utility))
         } catch let error as ProcessIO.CaptureError {
             switch error {
@@ -47,7 +48,15 @@ enum ClaudeUsageQueryClient {
             case .timedOut: throw ClaudeUsageQueryError.timeout
             case .invalidOutput: throw ClaudeUsageQueryError.invalidOutput
             case .oversizedOutput: throw ClaudeUsageQueryError.oversizedOutput
-            case .unsuccessfulExit: throw ClaudeUsageQueryError.commandFailed
+            case .unsuccessfulExit(let output, _):
+                // A nonzero exit can carry a structured sign-in error. Never accept quota
+                // from that exit or infer authentication state from arbitrary diagnostics.
+                if captureUsageFailure {
+                    do { _ = try ClaudeUsageQueryParser.parse(output, at: Date()) } catch ClaudeUsageQueryError
+                        .loginRequired
+                    { throw ClaudeUsageQueryError.loginRequired } catch {}
+                }
+                throw ClaudeUsageQueryError.commandFailed
             }
         }
     }

@@ -40,7 +40,6 @@ final class QuotAIAppModel {
     @ObservationIgnored private var previewHistory: [QuotaHistoryPoint]?
     @ObservationIgnored private var automaticClaudeTask: Task<Void, Never>?
     @ObservationIgnored private var automaticClaudeKey = ""
-    @ObservationIgnored private var automaticClaudeOwnsQuery = false
     @ObservationIgnored lazy var notifications = QuotaNotificationController(preview: previewMode) {
         [weak self] provider in
         self?.onOpenPanel?(provider)
@@ -166,7 +165,6 @@ final class QuotAIAppModel {
         automaticClaudeTask?.cancel()
         automaticClaudeTask = nil
         automaticClaudeKey = ""
-        automaticClaudeOwnsQuery = false
         shortcut.configure(enabled: false)
         widget.stop()
         registry.stop()
@@ -247,6 +245,7 @@ final class QuotAIAppModel {
     private func observeProviders() {
         guard started else { return }
         let snapshots = withObservationTracking {
+            _ = claudeCode.automaticRefreshAllowed
             return (registry.snapshots(at: Date()), registry.displaySnapshots(at: Date()))
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in self?.observeProviders() }
@@ -333,22 +332,18 @@ final class QuotAIAppModel {
         guard !previewMode, started else { return }
         let configured = defaults.integer(forKey: DefaultsKey.claudeAutoRefresh)
         let seconds = [900, 1_800, 3_600].contains(configured) ? configured : 0
-        let key = "\(seconds):\(claudeCode.isConnected)"
+        let key = "\(seconds):\(claudeCode.automaticRefreshAllowed)"
         guard key != automaticClaudeKey else { return }
         automaticClaudeKey = key
         automaticClaudeTask?.cancel()
-        if automaticClaudeOwnsQuery {
-            claudeCode.cancelRefresh()
-            automaticClaudeOwnsQuery = false
-        }
-        guard seconds > 0, claudeCode.isConnected else { return }
+        automaticClaudeTask = nil
+        claudeCode.cancelAutomaticRefresh()
+        guard seconds > 0, claudeCode.automaticRefreshAllowed else { return }
         automaticClaudeTask = Task { [weak self] in
             while !Task.isCancelled {
                 do { try await Task.sleep(for: .seconds(seconds)) } catch { return }
-                guard let self, self.started, self.claudeCode.isConnected, !self.claudeCode.isLoading else { continue }
-                self.automaticClaudeOwnsQuery = true
-                await self.claudeCode.userRefresh()
-                self.automaticClaudeOwnsQuery = false
+                guard let self, self.started else { return }
+                await self.claudeCode.automaticRefresh()
             }
         }
     }

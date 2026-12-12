@@ -30,7 +30,7 @@ final class AntigravityUsageStore: QuotaProviderStore {
     )
     @ObservationIgnored private var generation: UInt64 = 0
     @ObservationIgnored private var quotaRefresh: (task: Task<Void, Never>, isManual: Bool)?
-    @ObservationIgnored private var awaitingCLISignIn = false
+    private(set) var awaitingCLISignIn = false
     @ObservationIgnored private var cliScope: CLIQuotaScope?
     @ObservationIgnored private var cliQuota: AntigravityQuotaSnapshot?
     @ObservationIgnored private var cliModelAccess = MetadataCache<ModelAccess>()
@@ -46,7 +46,7 @@ final class AntigravityUsageStore: QuotaProviderStore {
     init(
         previewMode: Bool = false,
         previewSnapshot: AntigravityQuotaSnapshot? = nil,
-        previewFailure: String? = nil,
+        previewFailure: AntigravityQuotaClientError? = nil,
         defaults: UserDefaults = .standard,
         fetchSnapshot: @escaping @Sendable () async throws -> AntigravityQuotaSnapshot = {
             try await AntigravityQuotaClient.shared.fetch()
@@ -81,7 +81,8 @@ final class AntigravityUsageStore: QuotaProviderStore {
         self.isManualRefreshOnly = defaults.bool(forKey: DefaultsKey.antigravityManualRefreshOnly)
         if previewMode {
             snapshot = previewFailure == nil ? previewSnapshot ?? .preview : nil
-            phase = previewFailure.map(Phase.failed) ?? .ready
+            phase = previewFailure.map { .failed($0.localizedDescription) } ?? .ready
+            if case .cliAuthenticationRequired? = previewFailure { awaitingCLISignIn = true }
             isEnabled = true
         }
     }
@@ -93,6 +94,10 @@ final class AntigravityUsageStore: QuotaProviderStore {
     /// Manual and periodic refreshes use the same live quota source.
     func userRefresh() async {
         await refresh(manual: true)
+    }
+
+    func fullRefresh() async {
+        await refresh(manual: true, forceMetadata: true)
     }
 
     func reloadInstallation() {
@@ -183,7 +188,7 @@ final class AntigravityUsageStore: QuotaProviderStore {
         !awaitingCLISignIn && !defaults.bool(forKey: DefaultsKey.antigravityManualRefreshOnly)
     }
 
-    private func refresh(manual: Bool) async {
+    private func refresh(manual: Bool, forceMetadata: Bool = false) async {
         guard !previewMode, !Task.isCancelled, manual || automaticRefreshAllowed else { return }
         reloadInstallation()
         guard isEnabled, isInstalled, quotaRefresh == nil else { return }
@@ -191,7 +196,7 @@ final class AntigravityUsageStore: QuotaProviderStore {
         phase = .loading
         let expectedGeneration = generation
         let task = Task {
-            await loadQuota(manual: manual, expectedGeneration: expectedGeneration)
+            await loadQuota(manual: manual, forceMetadata: forceMetadata, expectedGeneration: expectedGeneration)
             guard generation == expectedGeneration else { return }
             quotaRefresh = nil
             if phase == .loading { phase = previousPhase }
@@ -204,7 +209,7 @@ final class AntigravityUsageStore: QuotaProviderStore {
         }
     }
 
-    private func loadQuota(manual: Bool, expectedGeneration: UInt64) async {
+    private func loadQuota(manual: Bool, forceMetadata: Bool, expectedGeneration: UInt64) async {
         guard !Task.isCancelled, manual || automaticRefreshAllowed else { return }
         logger.info("Refreshing Antigravity quota snapshot")
         let startingExecutable = cliExecutableIdentity()
@@ -232,7 +237,7 @@ final class AntigravityUsageStore: QuotaProviderStore {
                 cliScope = scope
                 cliQuota = refreshedSnapshot
                 publishCLIQuota(at: metadataNow())
-                scheduleCLIMetadata(manual: manual, scope: scope)
+                scheduleCLIMetadata(manual: manual, force: forceMetadata, scope: scope)
             } else {
                 // The CLI changed mid-query; metadata from either binary cannot be trusted for this reply.
                 resetCLIMetadata()
@@ -273,13 +278,17 @@ final class AntigravityUsageStore: QuotaProviderStore {
         // from a separate command and must not rewrite a saved pool choice.
     }
 
-    private func scheduleCLIMetadata(manual: Bool, scope: CLIQuotaScope) {
+    private func scheduleCLIMetadata(manual: Bool, force: Bool, scope: CLIQuotaScope) {
+        if force {
+            cliMetadataTask?.task.cancel()
+            cliMetadataTask = nil
+        }
         guard cliMetadataTask == nil, let quota = cliQuota else { return }
         let now = metadataNow()
         let needsModels =
             (quota.thirdPartyAvailability == .unknown || quota.argonAvailability == .unknown)
-            && (manual || now >= cliModelAccess.nextQuery)
-        let needsPlan = quota.subscriptionPlan == nil && (manual || now >= cliSubscription.nextQuery)
+            && (force || now >= cliModelAccess.nextQuery)
+        let needsPlan = quota.subscriptionPlan == nil && (force || now >= cliSubscription.nextQuery)
         guard needsModels || needsPlan else { return }
         let fetchModels = fetchCLIModelAccess
         let fetchPlan = fetchCLISubscriptionPlan

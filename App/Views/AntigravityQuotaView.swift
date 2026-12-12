@@ -113,9 +113,11 @@ struct AntigravityQuotaView: View {
                 ? L10n.text(
                     "empty.antigravity_manual_detail", fallback: "Sign in to Antigravity, then refresh to read quota.")
                 : store.statusMessage,
-            actionTitle: waitingForManualRefresh
-                ? L10n.text("action.refresh", fallback: "Refresh")
-                : L10n.text("action.retry", fallback: "Retry"),
+            actionTitle: store.awaitingCLISignIn
+                ? L10n.text("action.refresh_after_login", fallback: "Refresh after signing in")
+                : waitingForManualRefresh
+                    ? L10n.text("action.refresh", fallback: "Refresh")
+                    : L10n.text("action.retry", fallback: "Retry"),
             isWarning: !waitingForManualRefresh
         ) {
             Task { await store.userRefresh() }
