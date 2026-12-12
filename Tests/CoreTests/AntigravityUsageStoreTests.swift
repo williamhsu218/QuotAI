@@ -311,17 +311,22 @@ struct AntigravityUsageStoreTests {
         #expect(store.snapshot?.subscriptionPlan?.displayName == "Pro")
         #expect(await planCalls.values.count == 1)
 
-        // Manual refresh forces a re-probe; transient failures retain the last known plan.
-        shouldFail.value = true
+        // Ordinary manual refresh uses the same fresh plan as the timer.
         await store.userRefresh()
-        try await waitUntil("manual refresh triggers plan re-probe") { await planCalls.values.count == 2 }
+        #expect(store.snapshot?.subscriptionPlan?.displayName == "Pro")
+        #expect(await planCalls.values.count == 1)
+
+        // Only an explicit full refresh bypasses the metadata interval.
+        shouldFail.value = true
+        await store.fullRefresh()
+        try await waitUntil("full refresh triggers plan re-probe") { await planCalls.values.count == 2 }
         try await Task.sleep(for: .milliseconds(50))
         #expect(store.snapshot?.subscriptionPlan?.displayName == "Pro")
 
         // Confirmed plan change updates the badge.
         shouldFail.value = false
         nextPlan.value = SubscriptionPlan(identifier: "Google AI Ultra")
-        await store.userRefresh()
+        await store.fullRefresh()
         try await waitUntil("updated CLI plan replaces previous badge") {
             store.snapshot?.subscriptionPlan?.displayName == "Ultra"
         }
@@ -417,6 +422,7 @@ struct AntigravityUsageStoreTests {
 
         clock.value += 900
         await store.refresh()
+        await store.userRefresh()
         #expect(store.snapshot?.thirdPartyAvailability == .unavailable)
         #expect(await calls.values.count == 1)
 
@@ -427,6 +433,13 @@ struct AntigravityUsageStoreTests {
             store.snapshot?.thirdPartyAvailability == .available
         }
         #expect(await calls.values.count == 2)
+
+        available.value = false
+        await store.fullRefresh()
+        try await waitUntil("full refresh bypasses the model cache") {
+            store.snapshot?.thirdPartyAvailability == .unavailable
+        }
+        #expect(await calls.values.count == 3)
     }
 
     @Test("A new weekly reset scope rejects in-flight model metadata from the previous scope")

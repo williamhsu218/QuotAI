@@ -301,6 +301,7 @@ struct MenuBarPanelView: View {
                 }
                 .font(.system(size: AppTheme.TypeSize.caption))
                 .lineLimit(1)
+                .help(selectedStore.statusMessage(at: Date()))
             }
 
             Spacer(minLength: AppTheme.Spacing.small)
@@ -333,7 +334,7 @@ struct MenuBarPanelView: View {
                     Label(
                         effectiveQuotaProvider == .claudeCode && claudeCodeStore.isLoading
                             ? L10n.text("action.cancel", fallback: "Cancel")
-                            : L10n.text("action.refresh", fallback: "Refresh"),
+                            : effectiveQuotaProvider.refreshTitle,
                         systemImage: effectiveQuotaProvider == .claudeCode && claudeCodeStore.isLoading
                             ? "xmark" : "arrow.clockwise"
                     )
@@ -346,7 +347,7 @@ struct MenuBarPanelView: View {
                     ? claudeCodeStore.isLoading
                         ? L10n.text("action.cancel", fallback: "Cancel")
                         : L10n.text("claude.query.refresh_help", fallback: "Query Claude usage once; no model response")
-                    : L10n.text("action.refresh", fallback: "Refresh"))
+                    : effectiveQuotaProvider.refreshTitle)
 
             Button {
                 openSettings()
@@ -370,6 +371,34 @@ struct MenuBarPanelView: View {
             moreMenuLabel
         } else {
             Menu {
+                if selectedStore.cacheWriteFailed {
+                    let target = selectedStore
+                    Button {
+                        Task { await target.retryCacheWrite() }
+                    } label: {
+                        Label(
+                            L10n.text("action.retry_cache", fallback: "Retry Saving Cache"),
+                            systemImage: "externaldrive")
+                    }
+                    .disabled(target.isLoading)
+                    Divider()
+                }
+
+                if effectiveQuotaProvider == .antigravity {
+                    Button {
+                        Task {
+                            guard registry.visibleProviders.contains(.antigravity) else { return }
+                            await antigravityStore.fullRefresh()
+                        }
+                    } label: {
+                        Label(
+                            L10n.text("action.antigravity_full_refresh", fallback: "Full Antigravity Refresh"),
+                            systemImage: "arrow.triangle.2.circlepath")
+                    }
+                    .disabled(antigravityStore.isLoading)
+                    Divider()
+                }
+
                 Button {
                     if AppUpdateController.shared.configured {
                         AppUpdateController.shared.checkForUpdates()
@@ -419,6 +448,7 @@ struct MenuBarPanelView: View {
     }
 
     private var statusIcon: String {
+        if selectedStore.cacheWriteFailed && selectedStore.phase == .ready { return "exclamationmark.triangle" }
         if effectiveQuotaProvider == .claudeCode, selectedStore.phase == .ready,
             !hasDisplayableClaudeReport || claudeCodeStore.isHistorical(at: Date())
         {
@@ -428,6 +458,7 @@ struct MenuBarPanelView: View {
     }
 
     private var statusColor: Color {
+        if selectedStore.cacheWriteFailed && selectedStore.phase == .ready { return .orange }
         if effectiveQuotaProvider == .claudeCode, selectedStore.phase == .ready,
             !hasDisplayableClaudeReport || claudeCodeStore.isHistorical(at: Date())
         {
@@ -449,7 +480,19 @@ struct MenuBarPanelView: View {
     }
 
     private func statusMessage(at date: Date) -> String {
-        selectedStore.statusMessage(at: date)
+        if !isSelectedProviderLoading {
+            if (effectiveQuotaProvider == .antigravity && antigravityStore.awaitingCLISignIn)
+                || (effectiveQuotaProvider == .claudeCode && claudeCodeStore.awaitingCLISignIn)
+            {
+                return L10n.text("status.waiting_for_login", fallback: "Waiting for sign-in")
+            }
+            if case .failed = selectedStore.phase,
+                effectiveQuotaProvider == .claudeCode || effectiveQuotaProvider == .antigravity
+            {
+                return L10n.text("status.refresh_failed", fallback: "Refresh failed")
+            }
+        }
+        return selectedStore.statusMessage(at: date)
     }
 
     private func refreshSelectedProvider() {
@@ -458,8 +501,8 @@ struct MenuBarPanelView: View {
             return
         }
         localUsageRevision &+= 1
-        let target = selectedStore
-        Task { await target.userRefresh() }
+        let provider = effectiveQuotaProvider
+        Task { await registry.refreshIfVisible(provider) }
     }
 
     private func openLatestRelease() {

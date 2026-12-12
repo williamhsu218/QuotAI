@@ -86,7 +86,7 @@ struct ClaudeCodeQuotaView: View {
                     }
                     .font(.system(size: AppTheme.TypeSize.small)).foregroundStyle(AppTheme.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
-                } else {
+                } else if store.phase == .idle && !store.awaitingCLISignIn {
                     Text(L10n.text("claude.query.waiting", fallback: "Click Refresh to query Claude usage"))
                         .font(.system(size: AppTheme.TypeSize.body, weight: .medium)).foregroundStyle(
                             AppTheme.primaryText)
@@ -109,6 +109,9 @@ struct ClaudeCodeQuotaView: View {
                         systemImage: "arrow.triangle.2.circlepath"
                     )
                     .font(.system(size: AppTheme.TypeSize.small)).foregroundStyle(AppTheme.secondaryText)
+                } else if store.awaitingCLISignIn {
+                    Text(ClaudeUsageQueryError.loginRequired.localizedDescription)
+                        .font(.system(size: AppTheme.TypeSize.caption)).foregroundStyle(.secondary)
                 }
             }
             .padding(AppTheme.Spacing.compact)

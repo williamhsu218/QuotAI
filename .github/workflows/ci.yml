@@ -50,10 +50,7 @@ jobs:
 
       - name: Design preview renders
         timeout-minutes: 10
-        run: |
-          ./script/build_and_run.sh --render-preview en light codex
-          ./script/build_and_run.sh --render-preview zh-Hans dark claude recent
-          ./script/build_and_run.sh --render-preview en light antigravity
+        run: ./script/build_and_run.sh --render-ci
 
       - name: Upload design previews
         uses: actions/upload-artifact@v4

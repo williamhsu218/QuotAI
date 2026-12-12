@@ -49,6 +49,9 @@ swift test
 ./script/build_and_run.sh --preview history general dark codex dense
 ./script/build_and_run.sh --render-preview en light codex
 ./script/build_and_run.sh --render-preview zh-Hans dark antigravity
+./script/build_and_run.sh --render-preview zh-Hans light claude cache-failure
+./script/build_and_run.sh --render-preview en dark claude signin
+./script/build_and_run.sh --render-ci
 ./script/render_token_themes.sh en
 ```
 
@@ -57,7 +60,7 @@ swift test
 日期探针在独立进程中切换 TZ，检查本地重置/到期/查询时间、跨日及夏令时，不修改 Mac 系统时区。
 
 GitHub Actions（`.github/workflows/ci.yml`）在每次推送和 PR 时于 macOS 26 runner 上执行
-严格格式检查（`swift format lint --strict`）、`swift test`、Debug 构建、三张设计预览渲染、
+严格格式检查（`swift format lint --strict`）、`swift test`、Debug 构建、设计预览渲染、
 `script/run_probes.sh` 和 Universal Release 打包，
 并把预览 PNG 与 ad-hoc 签名的 ZIP 作为 7 天有效的构建产物上传。CI 不发布 Release，
 也不代替原生界面与已安装 App 的验收。
@@ -74,8 +77,8 @@ Format 工作流（`.github/workflows/format.yml`），它会格式化全部 Swi
 提交后仍需像其他改动一样审查。
 
 `--preview` 支持面板、设置窗口及隔离的额度趋势窗口；趋势可用 `dense`/`empty` 场景检查 12,000 条记录或空状态，不读取真实历史。静态渲染结果位于 `build/qa/`，Codex 主题预览位于
-`build/TokenThemePreview/`。部分原生控件不能通过 ImageRenderer 完整呈现，
-玻璃材质、菜单和设置窗口需要原生窗口检查，不能用空白或占位图判定通过。
+`build/TokenThemePreview/`。`--render-ci` 只编译一次渲染器，覆盖 7 个面板场景、2 个设置页场景和 8 张主题预览。
+面板和设置页使用离屏原生窗口渲染控件。仍需用实际窗口检查玻璃材质和菜单交互，不能用空白或占位图判定通过。
 
 验收应分别记录源码/测试、构建产物、原生预览以及已安装 App 的结果。
 预览使用模拟数据，不证明真实账户读取；进程存在或签名正确，也不证明已安装弹窗的视觉表现。

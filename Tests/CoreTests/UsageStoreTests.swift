@@ -27,6 +27,39 @@ private func codexSnapshot(resetCount: Int, remaining: Int = 82) -> UsageSnapsho
 @MainActor
 @Suite("Codex usage store")
 struct UsageStoreTests {
+    @Test("A failed disk write preserves the new Codex quota for history and widgets")
+    func cacheFailureKeepsFreshResult() async throws {
+        let directory = try TemporaryDirectory()
+        let defaults = try IsolatedDefaults()
+        defer {
+            directory.remove()
+            defaults.remove()
+        }
+        let cache = directory.file("usage.json")
+        try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: false)
+        let calls = CallLog<Bool>()
+        let store = UsageStore(defaults: defaults.defaults, snapshotURL: cache) { _, _ in
+            await calls.append(true)
+            return codexSnapshot(resetCount: 0)
+        }
+        let registry = QuotaProviderRegistry.builtIn(
+            codex: store,
+            antigravity: AntigravityUsageStore(previewMode: true), claudeCode: ClaudeCodeUsageStore(previewMode: true),
+            defaults: defaults.defaults)
+        await store.userRefresh()
+        let source = registry.store(for: .codex)
+        #expect(source.phase == .ready && source.cacheWriteFailed && !store.isCached)
+        let now = try #require(store.snapshot?.fetchedAt)
+        #expect(registry.snapshots(at: now).contains { $0.provider == .codex })
+        #expect(registry.displaySnapshots(at: now).first { $0.provider == .codex }?.isHistorical == false)
+        #expect(source.statusMessage(at: now) == L10n.cacheWriteWarning)
+        try FileManager.default.removeItem(at: cache)
+        await source.retryCacheWrite()
+        #expect(!source.cacheWriteFailed && source.phase == .ready)
+        #expect(try LocalSnapshotStore.load(from: cache) == store.snapshot)
+        #expect(await calls.values.count == 1)
+    }
+
     @Test("Without previous reset credits a refresh reads once and caches the result")
     func refreshWithoutPreviousCredits() async throws {
         let directory = try TemporaryDirectory()

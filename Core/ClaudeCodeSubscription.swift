@@ -20,6 +20,8 @@ public enum ClaudeCodeSubscriptionParser {
 
     /// The documented auth-status command owns credential access. Only its
     /// subscription type is retained; no email, account ID or raw JSON is saved.
+    /// A signed-in account with an unknown plan returns nil. Explicit logout
+    /// stops the calling refresh before it can issue a usage query.
     public static func parse(_ data: Data) throws -> ClaudeCodeSubscriptionPlan? {
         guard data.count <= outputLimit else { throw ClaudeUsageQueryError.oversizedOutput }
         struct Status: Decodable {
@@ -31,7 +33,8 @@ public enum ClaudeCodeSubscriptionParser {
         guard let status = try? JSONDecoder().decode(Status.self, from: data) else {
             throw ClaudeUsageQueryError.invalidOutput
         }
-        guard status.loggedIn, status.authMethod == "claude.ai", status.apiProvider == "firstParty",
+        guard status.loggedIn else { throw ClaudeUsageQueryError.loginRequired }
+        guard status.authMethod == "claude.ai", status.apiProvider == "firstParty",
             let identifier = status.subscriptionType?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         else { return nil }
         return ClaudeCodeSubscriptionPlan(rawValue: identifier)

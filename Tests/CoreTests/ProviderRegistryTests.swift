@@ -38,6 +38,21 @@ private final class RegistryFixturePlugin: QuotaProviderPlugin {
 
 @MainActor @Suite("Provider registry")
 struct ProviderRegistryTests {
+    @Test("An explicit refresh never falls through to another provider")
+    func refreshTarget() async throws {
+        let fallback = RegistryFixturePlugin(.codex)
+        let selected = RegistryFixturePlugin(.antigravity)
+        let registry = try QuotaProviderRegistry(plugins: [fallback, selected])
+        await registry.refreshIfVisible(.antigravity)
+        selected.fixture.phase = .loading
+        await registry.refreshIfVisible(.antigravity)
+        selected.fixture.phase = .ready
+        selected.isInstalled = false
+        await registry.refreshIfVisible(.antigravity)
+        await registry.refreshIfVisible(.claudeCode)
+        #expect(selected.fixture.refreshes == 1 && fallback.fixture.refreshes == 0)
+    }
+
     @Test("Built-in preference strings retain their single-value JSON representation")
     func identityCompatibility() throws {
         for id in QuotaProvider.allCases {

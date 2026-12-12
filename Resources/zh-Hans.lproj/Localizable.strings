@@ -81,7 +81,16 @@
 
 "action.refresh" = "刷新";
 "action.settings" = "设置";
-"action.refresh_now" = "立即刷新";
+"action.refresh_provider" = "刷新 %@";
+"action.refresh_all" = "刷新全部";
+"action.refresh_after_login" = "登录后刷新";
+"action.antigravity_full_refresh" = "完整刷新 Antigravity";
+"action.retry_cache" = "重试保存缓存";
+"settings.refresh_includes_manual" = "也会手动刷新 %@";
+"status.sign_in_to_resume" = "已暂停 · 请登录后刷新";
+"status.waiting_for_login" = "等待登录";
+"status.refresh_failed" = "刷新失败";
+"status.cache_write_failed" = "已更新 · 缓存未保存";
 "action.display_provider" = "显示来源";
 "action.retry" = "重试";
 "action.more" = "更多";
@@ -241,7 +250,6 @@
 "claude.query.historical" = "上次查询结果，请刷新更新";
 "claude.query.completed" = "Claude 额度查询完成";
 "claude.query.cache_unreadable" = "本机查询缓存无法读取，请刷新重新查询。";
-"claude.query.cache_write_failed" = "额度已查询，但本机缓存无法保存。";
 "claude.query.window_reset_format" = "%@ · 重置时间已过，请刷新";
 "claude.query.queried_format" = "查询于 %@ · 本机 Claude /usage";
 "claude.query.historical_detail" = "显示上次查询结果，请刷新更新";

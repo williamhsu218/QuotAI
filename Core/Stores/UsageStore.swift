@@ -12,6 +12,8 @@ final class UsageStore: QuotaProviderStore {
     private(set) var snapshot: UsageSnapshot?
     private(set) var phase: Phase = .idle
     private(set) var isCached = false
+    private(set) var cacheWriteFailed = false
+    private var isSavingCache = false
 
     typealias Fetch = @Sendable (_ customPath: String?, _ confirmsEmptyResetCredits: Bool) async throws -> UsageSnapshot
 
@@ -64,7 +66,7 @@ final class UsageStore: QuotaProviderStore {
         }
     }
 
-    var isLoading: Bool { phase == .loading }
+    var isLoading: Bool { phase == .loading || isSavingCache }
 
     var expiryReferenceDate: Date? { previewMode ? nil : Date() }
 
@@ -86,6 +88,7 @@ final class UsageStore: QuotaProviderStore {
         case .loading:
             return L10n.text("status.refreshing", fallback: "Refreshing")
         case .ready:
+            if cacheWriteFailed { return L10n.cacheWriteWarning }
             return snapshot.map {
                 DisplayDateFormatter.updatedText(for: $0.fetchedAt, now: now)
             }
@@ -131,20 +134,37 @@ final class UsageStore: QuotaProviderStore {
             snapshot = latest
             isCached = false
             phase = .ready
-            let snapshotURL = self.snapshotURL
-            try await Task.detached(priority: .utility) {
-                if let snapshotURL {
-                    try LocalSnapshotStore.save(latest, to: snapshotURL)
-                } else {
-                    try LocalSnapshotStore.save(latest)
-                }
-            }.value
+            await saveToCache(latest)
             logger.info(
                 "Quota refresh succeeded; fiveHourPresent=\(latest.fiveHour != nil, privacy: .public), resetCount=\(latest.availableResetCount, privacy: .public), resetDataCurrent=\(latest.hasCurrentResetCreditData, privacy: .public), tokenBuckets=\(latest.dailyUsageBuckets.count, privacy: .public)"
             )
         } catch {
             phase = .failed(error.localizedDescription)
             logger.error("Quota refresh failed: \(String(describing: type(of: error)), privacy: .public)")
+        }
+    }
+
+    func retryCacheWrite() async {
+        guard !previewMode, cacheWriteFailed, !isLoading, let snapshot else { return }
+        await saveToCache(snapshot)
+    }
+
+    private func saveToCache(_ result: UsageSnapshot) async {
+        isSavingCache = true
+        defer { isSavingCache = false }
+        let snapshotURL = self.snapshotURL
+        do {
+            try await Task.detached(priority: .utility) {
+                if let snapshotURL {
+                    try LocalSnapshotStore.save(result, to: snapshotURL)
+                } else {
+                    try LocalSnapshotStore.save(result)
+                }
+            }.value
+            cacheWriteFailed = false
+        } catch {
+            cacheWriteFailed = true
+            logger.error("Could not save the latest Codex quota snapshot")
         }
     }
 }

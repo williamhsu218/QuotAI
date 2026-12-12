@@ -1,5 +1,11 @@
 import Foundation
 
+extension QuotaProvider {
+    var refreshTitle: String {
+        L10n.format("action.refresh_provider", fallback: "Refresh %@", displayName)
+    }
+}
+
 /// Refresh state shared by every quota provider store.
 public enum ProviderPhase: Equatable {
     case idle
@@ -21,6 +27,13 @@ public protocol QuotaProviderStore: AnyObject, Sendable {
     func statusMessage(at now: Date) -> String
     /// Refresh requested explicitly by the user (panel button, quick menu).
     func userRefresh() async
+    var cacheWriteFailed: Bool { get }
+    func retryCacheWrite() async
+}
+
+extension QuotaProviderStore {
+    public var cacheWriteFailed: Bool { false }
+    public func retryCacheWrite() async {}
 }
 
 extension ProviderPhase {
