@@ -66,6 +66,30 @@ import Testing
         #expect(value.fiveHour?.resetsAt == ISO8601DateFormatter().date(from: "2026-10-02T14:20:00Z"))
         #expect(value.sevenDay?.resetsAt == ISO8601DateFormatter().date(from: "2026-10-07T14:00:00Z"))
     }
+    @Test func zeroTurnCLI2346OutputIgnoresWindowProgress() throws {
+        let queried = ISO8601DateFormatter().date(from: "2026-12-12T11:53:00Z")!
+        let text = """
+            You are currently using your subscription to power your Claude Code usage
+
+            Current session: 2% used · 3m of 5h · resets Dec 13 at 12:50am (Asia/Shanghai)
+            Current week (all models): 36% used · day 3 of 7 · resets Dec 16 at 10pm (Asia/Shanghai)
+
+            What's contributing to your usage?
+            Approximate · sessions on this machine only · shares overlap
+
+            Last 24h · 127 requests · 2 sessions
+              91%  Start fresh when you switch tasks · run /clear
+            """
+        let value = try ClaudeUsageQueryParser.parse(input(text, changes: ["local_command": "usage"]), at: queried)
+        #expect(value.fiveHour?.quota.remainingPercent == 98)
+        #expect(value.fiveHour?.resetsAt == ISO8601DateFormatter().date(from: "2026-12-12T16:50:00Z"))
+        #expect(value.sevenDay?.quota.remainingPercent == 64)
+        #expect(value.sevenDay?.resetsAt == ISO8601DateFormatter().date(from: "2026-12-16T14:00:00Z"))
+        let reworded = text.replacingOccurrences(of: "3m of 5h", with: "1h 5m of 5h · paused")
+        let other = try ClaudeUsageQueryParser.parse(input(reworded), at: queried)
+        #expect(other.fiveHour?.resetsAt == value.fiveHour?.resetsAt)
+        #expect(other.fiveHour?.quota.remainingPercent == 98)
+    }
     @Test func missingResetDoesNotDiscardTheIndependentWindow() throws {
         let missingFive = lines.replacingOccurrences(
             of: "15% used · resets Oct 2 at 2:29am (Asia/Shanghai)", with: "0% used")
@@ -137,7 +161,14 @@ import Testing
     @Test func invalidAndUnexpectedTextFailsClosed() throws {
         for text in [
             lines + "\n" + lines, lines.replacingOccurrences(of: "15%", with: "101%"),
-            lines.replacingOccurrences(of: "resets", with: "unknown")
+            lines.replacingOccurrences(of: "resets", with: "unknown"),
+            // Window progress is ignored only when a reset follows it.
+            lines.replacingOccurrences(
+                of: "15% used · resets Oct 2 at 2:29am (Asia/Shanghai)", with: "15% used · 3h of 5h"),
+            lines.replacingOccurrences(of: "(Asia/Shanghai)\n", with: "(Asia/Shanghai) · 3h of 5h\n"),
+            lines.replacingOccurrences(of: "15% used ·", with: "15% used · resets Oct 2 at 2am (Asia/Shanghai) ·"),
+            lines.replacingOccurrences(of: "15% used ·", with: "15% used ·  ·"),
+            lines.replacingOccurrences(of: "15% used", with: "15% used of 5h")
         ] {
             #expect(throws: ClaudeUsageQueryError.invalidOutput) {
                 try ClaudeUsageQueryParser.parse(input(text), at: now)

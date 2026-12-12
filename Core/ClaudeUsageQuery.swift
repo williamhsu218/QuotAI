@@ -90,15 +90,26 @@ public enum ClaudeUsageQueryParser {
             } else {
                 continue
             }
+            // Claude Code 2.1.346 inserts window progress, such as "3m of 5h" or
+            // "day 3 of 7", between usage and reset. Those segments are not read.
+            // They are accepted only before a reset, so changed or missing reset
+            // text cannot be mistaken for an inactive window.
+            var segments = String(line.dropFirst(prefix.count)).components(separatedBy: " · ")
+            var resetText: String?
+            if segments.count > 1, let last = segments.last, last.hasPrefix("resets ") {
+                resetText = String(last.dropFirst("resets ".count))
+                segments.removeLast()
+            }
             guard seenKinds.insert(kind).inserted,
-                let parts = match(
-                    #"^\s*(\d+(?:\.\d+)?)% used(?: · resets (.+))?$"#, String(line.dropFirst(prefix.count))),
-                let used = Double(parts[0]), used.isFinite, (0...100).contains(used)
+                let parts = match(#"^\s*(\d+(?:\.\d+)?)% used$"#, segments[0]),
+                let used = Double(parts[0]), used.isFinite, (0...100).contains(used),
+                segments.count == 1 || resetText != nil,
+                !segments.dropFirst().contains(where: { $0.isEmpty || $0.hasPrefix("resets") })
             else { throw ClaudeUsageQueryError.invalidOutput }
             // A window without a reset time cannot be shown safely. It must
             // not prevent an independent, valid window from being returned.
-            guard !parts[1].isEmpty else { continue }
-            let reset = try resetDate(parts[1], kind: kind, at: now)
+            guard let resetText else { continue }
+            let reset = try resetDate(resetText, kind: kind, at: now)
             guard reset > now else { continue }
             windows[kind] = ClaudeCodeQuotaReport(
                 kind: kind, usedPercentage: used, resetsAt: reset, firstObservedAt: now)
