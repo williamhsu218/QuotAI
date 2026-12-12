@@ -87,7 +87,8 @@ ChatGPT 或 Codex CLI。
 
 ## Claude Code 查询与隐私
 
-本机 CLI 2.1.285、2.1.287 已实测 `/usage` 在 `-p` 模式下返回 `num_turns=0`、`total_cost_usd=0`、空 `modelUsage`。
+本机 CLI 2.1.285、2.1.287、2.1.346 已实测 `/usage` 在 `-p` 模式下返回 `num_turns=0`、`total_cost_usd=0`、空 `modelUsage`。
+2.1.346 起，窗口行在用量和重置时间之间增加进度（如 `3m of 5h`、`day 3 of 7`）。QuotAI 不读取这一段，只在其后紧跟重置时间时接受。
 这是官方 CLI 内置命令，额度位于 JSON 的文字 `result`；不是独立的第三方订阅额度 HTTP API。
 格式变化、非零轮次/费用/Token、登录或网络失败时明确提示，不从模型回复估算额度。
 依据：[官方命令](https://code.claude.com/docs/en/commands)、[非交互模式](https://code.claude.com/docs/en/headless)。
