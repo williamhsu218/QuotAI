@@ -369,15 +369,15 @@ render_preview() {
         exit 2
       fi
       ;;
-    sparse)
+    sparse|expanded)
       if [[ "$provider" != "codex" ]]; then
-        echo "sparse scenario is only available for Codex" >&2
+        echo "$scenario scenario is only available for Codex" >&2
         exit 2
       fi
-      output="$qa_root/implementation-$language-$appearance-codex-sparse.png"
+      output="$qa_root/implementation-$language-$appearance-codex-$scenario.png"
       ;;
     *)
-      echo "scenario must be standard, sparse, a Claude report scenario or an Argon scenario" >&2
+      echo "scenario must be standard, sparse, expanded, a Claude report scenario or an Argon scenario" >&2
       exit 2
       ;;
   esac
@@ -388,6 +388,7 @@ render_preview() {
   [[ "$provider" == "claude" ]] && renderer_arguments+=(--claude "--claude-state=${scenario/standard/recent}")
   [[ "$appearance" == "dark" ]] && renderer_arguments+=(--dark)
   [[ "$scenario" == "sparse" ]] && renderer_arguments+=(--sparse)
+  [[ "$scenario" == "expanded" ]] && renderer_arguments+=(--token-expanded)
   renderer_arguments+=(-AppleLanguages "($language)")
   "$renderer" "${renderer_arguments[@]}"
   echo "$output"
@@ -517,7 +518,7 @@ case "$MODE" in
     package_release
     ;;
   *)
-    echo "usage: $0 [run|--debug|--logs|--telemetry|--verify|--preview [panel|settings|history] [general|menuBar|providers|features|about] [system|light|dark]|--render-ci|--render-token-themes [en|zh-Hans] [output]|--render-preview [en|zh-Hans] [light|dark] [codex|antigravity|claude] [standard|sparse|recent|waiting|stale|single|weekly|inactive|expired|signin|timeout|cache-failure]|--render-settings [en|zh-Hans] [light|dark] [codex|antigravity|claude] [general|menuBar|providers|features|about]|--package-release]" >&2
+    echo "usage: $0 [run|--debug|--logs|--telemetry|--verify|--preview [panel|settings|history] [general|menuBar|providers|features|about] [system|light|dark]|--render-ci|--render-token-themes [en|zh-Hans] [output]|--render-preview [en|zh-Hans] [light|dark] [codex|antigravity|claude] [standard|sparse|expanded|recent|waiting|stale|single|weekly|inactive|expired|signin|timeout|cache-failure]|--render-settings [en|zh-Hans] [light|dark] [codex|antigravity|claude] [general|menuBar|providers|features|about]|--package-release]" >&2
     exit 2
     ;;
 esac

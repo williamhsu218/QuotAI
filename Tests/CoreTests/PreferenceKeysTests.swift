@@ -17,6 +17,7 @@ func persistedPreferenceKeys() {
         (DefaultsKey.panelProvider, "quotaPanelProvider"),
         (DefaultsKey.panelAntigravityGroup, "quotaPanelAntigravityGroup"),
         (DefaultsKey.tokenActivityTheme, "tokenActivityTheme"),
+        (DefaultsKey.tokenActivityExpanded, "panelTokenActivityExpanded"),
         (DefaultsKey.antigravityIntegration, "antigravityIntegrationEnabled"),
         (DefaultsKey.claudeCodeUsageQuery, "claudeCodeUsageQueryEnabled"),
         (DefaultsKey.legacyClaudeStatusLineBridge, "claudeCodeRateLimitBridgeEnabled"),

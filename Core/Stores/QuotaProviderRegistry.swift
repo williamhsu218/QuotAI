@@ -215,6 +215,6 @@ extension QuotaProviderRegistry {
                         isQuerySnapshot: true)
                 }
             }, start: { claudeCode.start() }, stop: { claudeCode.stop() })
-        return try! QuotaProviderRegistry(plugins: [codexPlugin, agPlugin, claudePlugin])
+        return try! QuotaProviderRegistry(plugins: [codexPlugin, claudePlugin, agPlugin])
     }
 }

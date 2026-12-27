@@ -131,8 +131,7 @@ final class AntigravityUsageStore: QuotaProviderStore {
             return L10n.text("status.refreshing", fallback: "Refreshing")
         case .ready:
             guard let snapshot else { return L10n.text("status.waiting", fallback: "Waiting to refresh") }
-            let updated = DisplayDateFormatter.updatedText(for: snapshot.fetchedAt, now: now)
-            return L10n.format("status.antigravity.cli", fallback: "CLI · %@", updated)
+            return DisplayDateFormatter.updatedText(for: snapshot.fetchedAt, now: now)
         case .failed(let message):
             return message
         }

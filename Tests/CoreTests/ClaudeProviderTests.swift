@@ -32,7 +32,7 @@ func claudeProviderVisibility() {
     #expect(QuotaProvider.visibleProviders(antigravityVisible: false, claudeCodeVisible: true) == [.codex, .claudeCode])
     #expect(
         QuotaProvider.visibleProviders(antigravityVisible: true, claudeCodeVisible: true) == [
-            .codex, .antigravity, .claudeCode
+            .codex, .claudeCode, .antigravity
         ])
     #expect(QuotaProvider.claudeCode.rawValue != "claude")
     #expect(DefaultsKey.claudeCodeUsageQuery != "claudeIntegrationEnabled")

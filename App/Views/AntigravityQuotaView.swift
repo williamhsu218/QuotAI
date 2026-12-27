@@ -1,98 +1,129 @@
 import SwiftUI
 
+/// Every Antigravity pool at once, so no pool has to be selected to be seen.
 struct AntigravityQuotaView: View {
-    @AppStorage(DefaultsKey.panelAntigravityGroup)
-    private var selectedGroupID = "gemini"
     let store: AntigravityUsageStore
+    var now = Date()
 
     var body: some View {
-        if let snapshot = store.snapshot, let group = snapshot.panelGroup(id: selectedGroupID) {
-            quotaGroup(group, in: snapshot)
+        if let snapshot = store.snapshot, !snapshot.panelGroups.isEmpty {
+            let groups = snapshot.panelGroups
+            if groups.count == 1, !groups[0].orderedQuotas.isEmpty {
+                VStack(alignment: .leading, spacing: AppTheme.Spacing.small) {
+                    Text(
+                        L10n.format(
+                            "antigravity.group.quota_title", fallback: "%@ quota", title(groups[0]))
+                    )
+                    .font(.system(size: AppTheme.TypeSize.caption, weight: .medium))
+                    .foregroundStyle(AppTheme.primaryText)
+                    .accessibilityIdentifier("antigravity.singleGroupTitle")
+                    QuotaMeterColumns(meters: groups[0].orderedQuotas.map(meter), now: now)
+                }
+            } else {
+                table(groups, in: snapshot)
+            }
         } else {
             emptyState
         }
     }
 
-    private func quotaGroup(_ group: AntigravityQuotaGroup, in snapshot: AntigravityQuotaSnapshot) -> some View {
-        return VStack(alignment: .leading, spacing: AppTheme.Spacing.small) {
-            if snapshot.panelGroups.count > 1 {
-                SlidingSegmentedPicker(
-                    options: snapshot.panelGroups.map(\.id),
-                    selection: Binding(
-                        get: { group.id },
-                        set: { selectedGroupID = $0 }
-                    )
-                ) { id, _ in
-                    Text(
-                        AntigravityQuotaTab(rawValue: id)?.title
-                            ?? snapshot.panelGroups.first(where: { $0.id == id })?.localizedDisplayName
-                            ?? id
-                    )
-                    .font(.system(size: AppTheme.TypeSize.caption, weight: .medium))
+    private func table(_ groups: [AntigravityQuotaGroup], in snapshot: AntigravityQuotaSnapshot) -> some View {
+        Grid(alignment: .topLeading, horizontalSpacing: 14, verticalSpacing: AppTheme.Spacing.medium) {
+            GridRow {
+                Color.clear.frame(width: 56, height: 1)
+                ForEach(QuotaKind.allCases, id: \.self) { kind in
+                    Text(kind.displayName).frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .accessibilityElement(children: .contain)
-                .accessibilityLabel(L10n.text("antigravity.quota_group", fallback: "Quota group"))
-                .accessibilityIdentifier("antigravity.quotaGroupPicker")
-            } else {
-                Text(
-                    L10n.format(
-                        "antigravity.group.quota_title", fallback: "%@ quota",
-                        AntigravityQuotaTab(rawValue: group.id)?.title ?? group.localizedDisplayName)
-                )
-                .font(.system(size: AppTheme.TypeSize.caption, weight: .semibold))
-                .foregroundStyle(AppTheme.secondaryText)
-                .accessibilityIdentifier("antigravity.singleGroupTitle")
             }
+            .font(.system(size: AppTheme.TypeSize.caption))
+            .foregroundStyle(AppTheme.secondaryText)
+            .accessibilityHidden(true)
 
-            if group.orderedQuotas.isEmpty {
-                QuotaEmptyState(
-                    isLoading: store.isLoading,
-                    title: snapshot.modelAccessIsUnknown(for: group.id)
-                        ? L10n.text("antigravity.models.read_failed", fallback: "Model access unconfirmed")
-                        : L10n.text("empty.antigravity_failed", fallback: "Antigravity quota unavailable"),
-                    detail: snapshot.modelStatusMessage(for: group.id)
-                        ?? L10n.text(
-                            "antigravity.quota.missing",
-                            fallback: "No quota was returned for this group. Try refreshing.")
-                ) { Task { await store.userRefresh() } }
-                .accessibilityIdentifier("antigravity.groupReadFailure")
-            } else {
-                if group.id == AntigravityQuotaTab.argon.rawValue {
-                    Text(L10n.text("antigravity.argon.separate_weekly", fallback: "Independent weekly quota"))
+            ForEach(groups) { group in
+                GridRow {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(title(group))
+                            .font(.system(size: AppTheme.TypeSize.cardTitle, weight: .medium))
+                            .foregroundStyle(AppTheme.primaryText)
+                        if group.isExhausted {
+                            Text(L10n.text("antigravity.quota.exhausted_short", fallback: "Used up"))
+                                .font(.system(size: AppTheme.TypeSize.small))
+                                .foregroundStyle(AppTheme.quotaCritical.text)
+                                .accessibilityIdentifier("antigravity.quotaExhausted")
+                        }
+                    }
+                    .lineLimit(1)
+                    .padding(.top, 3)
+
+                    if group.orderedQuotas.isEmpty {
+                        Text(
+                            snapshot.modelStatusMessage(for: group.id)
+                                ?? L10n.text(
+                                    "antigravity.quota.missing",
+                                    fallback: "No quota was returned for this group. Try refreshing.")
+                        )
                         .font(.system(size: AppTheme.TypeSize.small))
                         .foregroundStyle(AppTheme.secondaryText)
-                }
-                if group.isExhausted {
-                    Label(
-                        L10n.text("antigravity.quota.exhausted", fallback: "Quota exhausted · waiting for reset"),
-                        systemImage: "hourglass"
-                    )
-                    .font(.system(size: AppTheme.TypeSize.small))
-                    .foregroundStyle(AppTheme.secondaryText)
-                    .accessibilityIdentifier("antigravity.quotaExhausted")
-                }
-                VStack(spacing: AppTheme.Spacing.small) {
-                    ForEach(Array(group.orderedQuotas.enumerated()), id: \.element.id) { index, quota in
-                        if index > 0 {
-                            Divider()
-                                .overlay(AppTheme.separator.opacity(0.5))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 4)
+                        .gridCellColumns(2)
+                        .accessibilityIdentifier("antigravity.groupReadFailure")
+                    } else {
+                        ForEach(QuotaKind.allCases, id: \.self) { kind in
+                            if let quota = group.orderedQuotas.first(where: { $0.kind == kind }) {
+                                cell(meter(quota), group: group)
+                            } else {
+                                missingCell(kind, group: group)
+                            }
                         }
-                        QuotaRowView(
-                            quota: quota,
-                            compact: true,
-                            isExpired: store.expiryReferenceDate.map(quota.isExpired(at:)) ?? false,
-                            resetTextWhenMissing: quota.remainingPercent == 100
-                                ? L10n.text("antigravity.quota.no_reset_time", fallback: "No reset time reported") : nil
-                        )
                     }
                 }
-                .id(group.id)  // Replace quota rows immediately; don't animate from another pool.
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("antigravity.quotaGroup.\(group.id)")
             }
         }
-        .padding(AppTheme.Spacing.compact)
-        .appCardSurface(cornerRadius: 10)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("antigravity.quotaGroup.\(group.id)")
+    }
+
+    private func cell(_ meter: QuotaMeter, group: AntigravityQuotaGroup) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            QuotaPercentText(quota: meter.quota, size: 18, isMuted: meter.isExpired)
+            QuotaProgressBar(quota: meter.quota, height: 5, isMuted: meter.isExpired)
+            Text(meter.resetText(short: true, now: now))
+                .font(.system(size: AppTheme.TypeSize.small))
+                .monospacedDigit()
+                .foregroundStyle(AppTheme.secondaryText)
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .help(meter.exactResetText)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(title(group)), \(meter.accessibilityText(now: now))")
+    }
+
+    /// Argon has a weekly quota of its own and no five-hour window.
+    @ViewBuilder
+    private func missingCell(_ kind: QuotaKind, group: AntigravityQuotaGroup) -> some View {
+        if group.id == AntigravityQuotaTab.argon.rawValue, kind == .fiveHour {
+            Text(L10n.text("antigravity.argon.separate_weekly", fallback: "Independent weekly quota"))
+                .font(.system(size: AppTheme.TypeSize.small))
+                .foregroundStyle(AppTheme.secondaryText)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 5)
+        } else {
+            Color.clear.frame(height: 1).accessibilityHidden(true)
+        }
+    }
+
+    private func meter(_ quota: QuotaWindow) -> QuotaMeter {
+        QuotaMeter(
+            quota, expiryReference: store.expiryReferenceDate,
+            noteWithoutReset: quota.remainingPercent == 100
+                ? L10n.text("antigravity.quota.no_reset_time", fallback: "No reset time reported") : nil)
+    }
+
+    private func title(_ group: AntigravityQuotaGroup) -> String {
+        AntigravityQuotaTab(rawValue: group.id)?.title ?? group.localizedDisplayName
     }
 
     private var emptyState: some View {
@@ -118,7 +149,8 @@ struct AntigravityQuotaView: View {
                 : waitingForManualRefresh
                     ? L10n.text("action.refresh", fallback: "Refresh")
                     : L10n.text("action.retry", fallback: "Retry"),
-            isWarning: !waitingForManualRefresh
+            isWarning: !waitingForManualRefresh,
+            warningColor: store.awaitingCLISignIn ? AppTheme.quotaAttention.accent : AppTheme.quotaCritical.accent
         ) {
             Task { await store.userRefresh() }
         }

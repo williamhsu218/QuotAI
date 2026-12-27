@@ -49,6 +49,7 @@ xcrun swiftc -swift-version 6 -strict-concurrency=complete -parse-as-library Cor
 step "Claude usage query store"
 xcrun swiftc -swift-version 6 -strict-concurrency=complete -parse-as-library Core/*.swift \
   Core/Stores/QuotaProviderStore.swift Core/Stores/ClaudeCodeUsageStore.swift \
+  Core/Support/DateFormatting.swift \
   Core/Services/ClaudeUsageQueryClient.swift Tools/ClaudeUsageQueryProbe.swift \
   -o "$OUT/claude-usage-query-probe"
 "$OUT/claude-usage-query-probe"

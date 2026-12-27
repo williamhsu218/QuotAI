@@ -30,7 +30,8 @@
 		400000000000000000000008 /* UsageStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000008 /* UsageStore.swift */; };
 		400000000000000000000009 /* AppTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000009 /* AppTheme.swift */; };
 		40000000000000000000000A /* DateFormatting.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90000000000000000000000A /* DateFormatting.swift */; };
-		40000000000000000000000B /* QuotaRowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90000000000000000000000B /* QuotaRowView.swift */; };
+		F2A429617F2B4F9E8AF01AC1 /* ProviderRowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2A429617F2B4F9E8AF01AC2 /* ProviderRowView.swift */; };
+		40000000000000000000000B /* QuotaMeterView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90000000000000000000000B /* QuotaMeterView.swift */; };
 		40000000000000000000000C /* ResetCreditsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90000000000000000000000C /* ResetCreditsView.swift */; };
 		40000000000000000000000D /* MenuBarPanelView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90000000000000000000000D /* MenuBarPanelView.swift */; };
 		40000000000000000000000E /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90000000000000000000000E /* SettingsView.swift */; };
@@ -119,7 +120,8 @@
 		900000000000000000000008 /* UsageStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsageStore.swift; sourceTree = "<group>"; };
 		900000000000000000000009 /* AppTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppTheme.swift; sourceTree = "<group>"; };
 		90000000000000000000000A /* DateFormatting.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DateFormatting.swift; sourceTree = "<group>"; };
-		90000000000000000000000B /* QuotaRowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuotaRowView.swift; sourceTree = "<group>"; };
+		F2A429617F2B4F9E8AF01AC2 /* ProviderRowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProviderRowView.swift; sourceTree = "<group>"; };
+		90000000000000000000000B /* QuotaMeterView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuotaMeterView.swift; sourceTree = "<group>"; };
 		90000000000000000000000C /* ResetCreditsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ResetCreditsView.swift; sourceTree = "<group>"; };
 		90000000000000000000000D /* MenuBarPanelView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarPanelView.swift; sourceTree = "<group>"; };
 		90000000000000000000000E /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
@@ -229,7 +231,7 @@
 				0D0D27F36523DFF1FE903318 /* WidgetExtensionRecovery.swift */,
 			); path = Support; sourceTree = "<group>"; };
 		800000000000000000000010 /* Support */ = {isa = PBXGroup; children = (90000000000000000000000A, ); path = Support; sourceTree = "<group>"; };
-		800000000000000000000006 /* Views */ = {isa = PBXGroup; children = (970000000000000000000002, 930000000000000000000004, 91000000000000000000000B, 91000000000000000000000A, 90000000000000000000000D, 900000000000000000000022, 90000000000000000000000B, 90000000000000000000000C, 900000000000000000000024, 90000000000000000000001E, 90000000000000000000000E, 90000000000000000000000F,
+		800000000000000000000006 /* Views */ = {isa = PBXGroup; children = (970000000000000000000002, 930000000000000000000004, 91000000000000000000000B, 91000000000000000000000A, 90000000000000000000000D, 900000000000000000000022, 90000000000000000000000B, F2A429617F2B4F9E8AF01AC2, 90000000000000000000000C, 900000000000000000000024, 90000000000000000000001E, 90000000000000000000000E, 90000000000000000000000F,
 				732E65332DD64A42E93AD718 /* FeatureSettingsView.swift */,
 
 				053823D4BF2BDE0507E2928D /* ProviderQuotaView.swift */,
@@ -378,6 +380,7 @@
 				400000000000000000000009,
 				40000000000000000000000A,
 				40000000000000000000000B,
+				F2A429617F2B4F9E8AF01AC1 /* ProviderRowView.swift in Sources */,
 				40000000000000000000000C,
 				40000000000000000000000D,
 				400000000000000000000020,

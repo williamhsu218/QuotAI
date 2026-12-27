@@ -459,58 +459,43 @@ public struct TokenActivity: Equatable, Sendable {
 }
 
 public extension UsageSnapshot {
+    /// Synthetic data for previews and tests. Its dates follow today, so relative
+    /// times and the activity grid look as they do in use.
     static let preview: UsageSnapshot = {
+        let now = Date()
         let calendar = Calendar(identifier: .gregorian)
-        let timeZone = TimeZone(identifier: "Asia/Shanghai")!
-        func date(_ year: Int, _ month: Int, _ day: Int, _ hour: Int, _ minute: Int) -> Date {
-            var components = DateComponents()
-            components.calendar = calendar
-            components.timeZone = timeZone
-            components.year = year
-            components.month = month
-            components.day = day
-            components.hour = hour
-            components.minute = minute
-            return components.date!
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = calendar
+        formatter.dateFormat = "yyyy-MM-dd"
+        let buckets = (0..<126).reversed().compactMap { offset -> DailyUsageBucket? in
+            guard offset < 76 || offset % 5 != 2,
+                let day = calendar.date(byAdding: .day, value: -offset, to: now)
+            else { return nil }
+            return DailyUsageBucket(
+                startDate: formatter.string(from: day), tokens: Int64((offset * 37 + 46) % 97 + 3) * 2_612_345)
+        }
+        func credit(daysLeft: Double) -> ResetCredit {
+            let expiry = now.addingTimeInterval(daysLeft * 86_400)
+            return ResetCredit(
+                grantedAt: expiry.addingTimeInterval(-30 * 86_400), expiresAt: expiry, status: "available")
         }
 
         return UsageSnapshot(
-            fetchedAt: date(2026, 7, 15, 20, 33),
+            fetchedAt: now,
             fiveHour: QuotaWindow(
-                kind: .fiveHour,
-                remainingPercent: 82,
-                resetsAt: date(2026, 7, 15, 21, 40)
-            ),
+                kind: .fiveHour, remainingPercent: 82, resetsAt: now.addingTimeInterval(2 * 3_600 + 13 * 60)),
             sevenDay: QuotaWindow(
-                kind: .sevenDay,
-                remainingPercent: 93,
-                resetsAt: date(2026, 7, 22, 9, 2)
-            ),
+                kind: .sevenDay, remainingPercent: 93, resetsAt: now.addingTimeInterval(3.2 * 86_400)),
             subscriptionPlan: SubscriptionPlan(identifier: "prolite"),
             availableResetCount: 4,
-            resetCredits: [
-                ResetCredit(
-                    grantedAt: date(2026, 6, 18, 8, 31), expiresAt: date(2026, 7, 18, 8, 31), status: "available"),
-                ResetCredit(
-                    grantedAt: date(2026, 6, 27, 8, 0), expiresAt: date(2026, 7, 27, 8, 0), status: "available"),
-                ResetCredit(
-                    grantedAt: date(2026, 7, 2, 4, 17), expiresAt: date(2026, 8, 1, 4, 17), status: "available"),
-                ResetCredit(grantedAt: date(2026, 7, 14, 2, 0), expiresAt: date(2026, 8, 13, 2, 0), status: "available")
-            ],
-            dailyUsageBuckets: [
-                DailyUsageBucket(startDate: "2026-07-09", tokens: 1_301_020),
-                DailyUsageBucket(startDate: "2026-07-10", tokens: 189_329_559),
-                DailyUsageBucket(startDate: "2026-07-11", tokens: 246_583_404),
-                DailyUsageBucket(startDate: "2026-07-12", tokens: 103_332_559),
-                DailyUsageBucket(startDate: "2026-07-13", tokens: 249_162_911),
-                DailyUsageBucket(startDate: "2026-07-14", tokens: 164_594_651),
-                DailyUsageBucket(startDate: "2026-07-15", tokens: 75_991_070)
-            ],
+            resetCredits: [7.1, 14.4, 21.2, 28.9].map(credit(daysLeft:)),
+            dailyUsageBuckets: buckets,
             tokenUsageSummary: AccountTokenUsageSummary(
                 lifetimeTokens: 11_601_258_469,
                 currentStreakDays: 76,
                 longestStreakDays: 76,
-                peakDailyTokens: 361_809_076,
+                peakDailyTokens: buckets.map(\.tokens).max(),
                 longestRunningTurnSec: 20_701
             )
         )

@@ -7,7 +7,7 @@ public struct QuotaProvider: RawRepresentable, Hashable, Codable, CaseIterable, 
     public static let codex = Self(builtin: "codex")
     public static let antigravity = Self(builtin: "antigravity")
     public static let claudeCode = Self(builtin: "claudeCode")
-    public static let allCases: [Self] = [.codex, .antigravity, .claudeCode]
+    public static let allCases: [Self] = [.codex, .claudeCode, .antigravity]
 
     private init(builtin: String) { rawValue = builtin }
 
@@ -59,7 +59,7 @@ public struct QuotaProvider: RawRepresentable, Hashable, Codable, CaseIterable, 
     }
 
     public static func visibleProviders(antigravityVisible: Bool, claudeCodeVisible: Bool = false) -> [Self] {
-        [.codex] + (antigravityVisible ? [.antigravity] : []) + (claudeCodeVisible ? [.claudeCode] : [])
+        [.codex] + (claudeCodeVisible ? [.claudeCode] : []) + (antigravityVisible ? [.antigravity] : [])
     }
 }
 
@@ -583,22 +583,9 @@ private struct AntigravityCLIUsageReport: Decodable {
 
 public extension AntigravityQuotaSnapshot {
     static let preview: AntigravityQuotaSnapshot = {
-        let calendar = Calendar(identifier: .gregorian)
-        let timeZone = TimeZone(identifier: "Asia/Shanghai")!
-        func date(_ day: Int, _ hour: Int, _ minute: Int) -> Date {
-            var components = DateComponents()
-            components.calendar = calendar
-            components.timeZone = timeZone
-            components.year = 2026
-            components.month = 8
-            components.day = day
-            components.hour = hour
-            components.minute = minute
-            return components.date!
-        }
-
+        let now = Date()
         return AntigravityQuotaSnapshot(
-            fetchedAt: date(20, 18, 12),
+            fetchedAt: now,
             groups: [
                 AntigravityQuotaGroup(
                     id: "gemini",
@@ -607,12 +594,12 @@ public extension AntigravityQuotaSnapshot {
                     fiveHour: QuotaWindow(
                         kind: .fiveHour,
                         remainingPercent: 76,
-                        resetsAt: date(20, 21, 5)
+                        resetsAt: now.addingTimeInterval(65 * 60)
                     ),
                     sevenDay: QuotaWindow(
                         kind: .sevenDay,
                         remainingPercent: 61,
-                        resetsAt: date(25, 9, 0)
+                        resetsAt: now.addingTimeInterval(4.6 * 86_400)
                     )
                 ),
                 AntigravityQuotaGroup(
@@ -622,12 +609,12 @@ public extension AntigravityQuotaSnapshot {
                     fiveHour: QuotaWindow(
                         kind: .fiveHour,
                         remainingPercent: 44,
-                        resetsAt: date(20, 22, 18)
+                        resetsAt: now.addingTimeInterval(3 * 3_600 + 18 * 60)
                     ),
                     sevenDay: QuotaWindow(
                         kind: .sevenDay,
                         remainingPercent: 28,
-                        resetsAt: date(24, 17, 30)
+                        resetsAt: now.addingTimeInterval(2.7 * 86_400)
                     )
                 )
             ],

@@ -1,143 +1,98 @@
 import SwiftUI
 
+/// Codex resets on one line: how many are left and when the next one expires.
 struct ResetCreditsView: View {
-    @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
     let snapshot: UsageSnapshot
-    var maximumVisibleRows: Int? = nil
+    @State private var isExpanded = false
 
-    private var visibleCredits: [ResetCredit] {
-        if let maximumVisibleRows {
-            return Array(snapshot.resetCredits.prefix(maximumVisibleRows))
-        }
-        return snapshot.resetCredits
+    private var credits: [ResetCredit] {
+        snapshot.resetCredits.sorted { ($0.expiresAt ?? .distantFuture) < ($1.expiresAt ?? .distantFuture) }
     }
 
-    private var undisclosedCount: Int {
-        max(0, snapshot.availableResetCount - visibleCredits.count)
+    private var isUnavailable: Bool {
+        !snapshot.hasCurrentResetCreditData && snapshot.availableResetCount == 0 && snapshot.resetCredits.isEmpty
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: AppTheme.Spacing.compact) {
-            HStack(spacing: AppTheme.Spacing.small) {
-                Text(L10n.text("reset.title", fallback: "Usage Resets"))
-                    .font(.system(size: AppTheme.TypeSize.cardTitle, weight: .semibold))
-                    .foregroundStyle(AppTheme.primaryText)
-
-                Spacer(minLength: AppTheme.Spacing.small)
-
-                Text(resetCountLabel)
-                    .font(.system(size: AppTheme.TypeSize.small, weight: .bold, design: .rounded))
-                    .monospacedDigit()
-                    .foregroundStyle(.white)
-                    .contentTransition(.numericText(value: Double(snapshot.availableResetCount)))
-                    .animation(refreshAnimation, value: snapshot.availableResetCount)
-                    .frame(minWidth: 20)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 3)
-                    .background(AppTheme.resetAccent, in: Capsule())
-            }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(
-                resetAccessibilityLabel
-            )
-
-            if resetDataUnavailable {
-                Text(
-                    L10n.text(
-                        "reset.temporarily_unavailable",
-                        fallback: "Temporarily unavailable"
-                    )
-                )
-                .font(.system(size: AppTheme.TypeSize.caption))
-                .foregroundStyle(AppTheme.secondaryText)
-            } else if visibleCredits.isEmpty, snapshot.availableResetCount > 0 {
-                Text(
-                    L10n.text(
-                        "reset.expiry_unavailable",
-                        fallback: "Expiry details unavailable"
-                    )
-                )
-                .font(.system(size: AppTheme.TypeSize.caption))
-                .foregroundStyle(AppTheme.secondaryText)
+        VStack(alignment: .leading, spacing: AppTheme.Spacing.small) {
+            Divider().overlay(AppTheme.separator)
+            if credits.count > 1 {
+                Button {
+                    isExpanded.toggle()
+                } label: {
+                    summary.contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityValue(
+                    isExpanded
+                        ? L10n.text("panel.expanded", fallback: "Expanded")
+                        : L10n.text("panel.collapsed", fallback: "Collapsed"))
             } else {
-                LazyVGrid(
-                    columns: [
-                        GridItem(.flexible(), spacing: 6, alignment: .leading),
-                        GridItem(.flexible(), spacing: 6, alignment: .leading)
-                    ],
-                    alignment: .leading,
-                    spacing: 6
-                ) {
-                    ForEach(visibleCredits) { credit in
-                        resetCreditCell(credit)
+                summary
+            }
+            if isExpanded, credits.count > 1 {
+                Grid(alignment: .leading, horizontalSpacing: 20, verticalSpacing: 6) {
+                    ForEach(Array(stride(from: 0, to: credits.count, by: 2)), id: \.self) { index in
+                        GridRow {
+                            expiry(credits[index])
+                            if index + 1 < credits.count { expiry(credits[index + 1]) }
+                        }
                     }
                 }
+                .padding(.bottom, 2)
+                if snapshot.availableResetCount > credits.count {
+                    Text("+\(snapshot.availableResetCount - credits.count)")
+                        .font(.system(size: AppTheme.TypeSize.small)).foregroundStyle(AppTheme.secondaryText)
+                }
             }
+        }
+    }
 
-            if undisclosedCount > 0 {
-                Text("+\(undisclosedCount)")
-                    .font(.system(size: AppTheme.TypeSize.small, weight: .medium, design: .rounded))
-                    .foregroundStyle(AppTheme.secondaryText)
+    private var summary: some View {
+        HStack(spacing: 6) {
+            Text(countText)
+                .font(.system(size: AppTheme.TypeSize.caption, weight: .medium))
+                .foregroundStyle(isUnavailable ? AppTheme.secondaryText : AppTheme.primaryText)
+            Spacer(minLength: 0)
+            if let detail {
+                Text(detail).font(.system(size: AppTheme.TypeSize.caption)).foregroundStyle(AppTheme.secondaryText)
+            }
+            if credits.count > 1 {
+                Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
+                    .font(.system(size: 9, weight: .semibold)).foregroundStyle(AppTheme.hintText)
             }
         }
-        .padding(AppTheme.Spacing.compact)
-        .appCardSurface(cornerRadius: 10)
+        .monospacedDigit()
+        .lineLimit(1)
     }
 
-    private var resetDataUnavailable: Bool {
-        !snapshot.hasCurrentResetCreditData
-            && snapshot.availableResetCount == 0
-            && snapshot.resetCredits.isEmpty
-    }
-
-    private var resetCountLabel: String {
-        if resetDataUnavailable { return "—" }
-        return snapshot.availableResetCount.formatted()
-    }
-
-    private var resetAccessibilityLabel: String {
-        if resetDataUnavailable {
-            return L10n.text(
-                "reset.accessibility_unavailable",
-                fallback: "Usage Resets temporarily unavailable"
-            )
+    private var countText: String {
+        if isUnavailable {
+            return L10n.text("reset.accessibility_unavailable", fallback: "Usage Resets temporarily unavailable")
         }
-        return L10n.format(
-            "reset.accessibility_format",
-            fallback: "Usage Resets: %d",
-            snapshot.availableResetCount
-        )
+        return snapshot.availableResetCount == 1
+            ? L10n.format("reset.available_single_format", fallback: "%d reset available", 1)
+            : L10n.format("reset.available_format", fallback: "%d resets available", snapshot.availableResetCount)
     }
 
-    private func resetCreditCell(_ credit: ResetCredit) -> some View {
-        HStack(spacing: AppTheme.Spacing.xSmall) {
-            Image(systemName: "clock")
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(AppTheme.resetAccent)
-
-            Text(DisplayDateFormatter.compactDateTime(credit.expiresAt))
-                .font(.system(size: AppTheme.TypeSize.small, weight: .medium, design: .rounded))
-                .monospacedDigit()
-                .foregroundStyle(AppTheme.primaryText)
-                .lineLimit(1)
-                .minimumScaleFactor(0.82)
+    private var detail: String? {
+        guard snapshot.availableResetCount > 0 else { return nil }
+        guard let first = credits.first else {
+            return L10n.text("reset.expiry_unavailable", fallback: "Expiry details unavailable")
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, AppTheme.Spacing.small)
-        .padding(.vertical, 5)
-        .background(
-            AppTheme.resetAccent.opacity(0.08),
-            in: RoundedRectangle(cornerRadius: 6, style: .continuous)
-        )
-        .overlay {
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .stroke(AppTheme.resetAccent.opacity(0.18), lineWidth: 0.5)
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(DisplayDateFormatter.expiryText(for: credit.expiresAt))
+        guard let date = first.expiresAt else { return DisplayDateFormatter.expiryText(for: nil) }
+        return credits.count > 1
+            ? L10n.format(
+                "reset.next_expiry_format", fallback: "Next expires %@", DisplayDateFormatter.compactDateTime(date))
+            : DisplayDateFormatter.expiryText(for: date)
     }
 
-    private var refreshAnimation: Animation? {
-        accessibilityReduceMotion ? nil : .easeOut(duration: AppTheme.Motion.refresh)
+    private func expiry(_ credit: ResetCredit) -> some View {
+        Text(DisplayDateFormatter.expiryText(for: credit.expiresAt))
+            .font(.system(size: AppTheme.TypeSize.caption))
+            .monospacedDigit()
+            .foregroundStyle(AppTheme.secondaryText)
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

@@ -13,11 +13,11 @@ enum AntigravityQuotaFixtures {
                 fiveHour: .init(
                     kind: .fiveHour,
                     remainingPercent: exhausted ? 0 : scenario == "low" ? 1 : group.fiveHour!.remainingPercent,
-                    resetsAt: now.addingTimeInterval(3_600)),
+                    resetsAt: group.fiveHour!.resetsAt),
                 sevenDay: .init(
                     kind: .sevenDay,
                     remainingPercent: exhausted ? 0 : scenario == "low" ? 4 : group.sevenDay!.remainingPercent,
-                    resetsAt: now.addingTimeInterval(86_400 * 3)),
+                    resetsAt: group.sevenDay!.resetsAt),
                 isExhausted: exhausted)
         }
         if scenario.hasPrefix("argon"), scenario != "argon-shared" {

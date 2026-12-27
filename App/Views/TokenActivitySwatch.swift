@@ -15,7 +15,10 @@ struct TokenActivitySwatch: View {
             .fill(unknown ? palette.surface : palette.color(for: level))
             .overlay {
                 shape.strokeBorder(
-                    emphasized || partial || unknown ? palette.marker(for: level) : palette.border(for: level),
+                    // The ring is seen against the panel, not only against its own fill.
+                    emphasized
+                        ? Color.primary
+                        : partial || unknown ? palette.marker(for: level) : palette.border(for: level),
                     style: StrokeStyle(
                         lineWidth: emphasized ? 1.3 : (partial || unknown ? 0.9 : 0.5),
                         dash: partial || unknown ? [1.5, 1] : []

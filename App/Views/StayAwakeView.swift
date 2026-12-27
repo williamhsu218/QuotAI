@@ -1,179 +1,93 @@
 import SwiftUI
 
+/// One line: what keeps the Mac awake, until when, and a switch. The duration
+/// and display behavior are in the menu, also while it is off.
 struct StayAwakeView: View {
     @Environment(\.designPreviewRendering) private var designPreviewRendering
     let store: StayAwakeStore
 
     var body: some View {
-        VStack(alignment: .leading, spacing: AppTheme.Spacing.compact) {
-            HStack(spacing: AppTheme.Spacing.small) {
-                Image(systemName: store.isActive ? "cup.and.saucer.fill" : "cup.and.saucer")
-                    .font(.system(size: AppTheme.TypeSize.cardTitle, weight: .semibold))
-                    .foregroundStyle(store.isActive ? .white : AppTheme.secondaryText)
-                    .frame(width: 26, height: 26)
-                    .background(
-                        store.isActive
-                            ? AppTheme.awakeAccent
-                            : AppTheme.inactiveControlBackground,
-                        in: RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    )
+        HStack(spacing: AppTheme.Spacing.compact) {
+            Image(systemName: store.isActive ? "cup.and.saucer.fill" : "cup.and.saucer")
+                .font(.system(size: AppTheme.TypeSize.cardTitle))
+                .foregroundStyle(store.isActive ? AppTheme.awakeAccent : AppTheme.secondaryText)
+                .frame(width: 16)
+                .accessibilityHidden(true)
 
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(L10n.text("awake.title", fallback: "Stay Awake"))
-                        .font(.system(size: AppTheme.TypeSize.cardTitle, weight: .semibold))
-                        .foregroundStyle(AppTheme.primaryText)
-                    if !store.isActive {
-                        Text(statusText)
-                            .font(.system(size: AppTheme.TypeSize.small))
-                            .foregroundStyle(AppTheme.secondaryText)
-                    }
-                }
-
-                Spacer(minLength: AppTheme.Spacing.small)
-
-                toggleControl
-            }
-
-            if store.isActive {
-                HStack(spacing: AppTheme.Spacing.small) {
-                    Label(statusText, systemImage: store.isActive ? "bolt.fill" : "moon.zzz")
-                        .font(.system(size: AppTheme.TypeSize.small, weight: .medium))
-                        .foregroundStyle(store.isActive ? AppTheme.awakeAccent : AppTheme.secondaryText)
-                        .lineLimit(1)
-
-                    Spacer(minLength: AppTheme.Spacing.small)
-                }
-            }
-
-            HStack(spacing: AppTheme.Spacing.small) {
-                modeMenu
-                Spacer(minLength: AppTheme.Spacing.xSmall)
-                durationMenu
-            }
-        }
-        .padding(AppTheme.Spacing.compact)
-        .appCardSurface(
-            cornerRadius: 10,
-            tintColor: AppTheme.awakeAccent,
-            isActive: store.isActive
-        )
-    }
-
-    private var enabledBinding: Binding<Bool> {
-        Binding(
-            get: { store.isActive },
-            set: { store.setEnabled($0) }
-        )
-    }
-
-    private var toggleControl: some View {
-        Toggle("", isOn: enabledBinding)
-            .labelsHidden()
-            .toggleStyle(AwakeSwitchToggleStyle())
-            .accessibilityLabel(L10n.text("awake.title", fallback: "Stay Awake"))
-    }
-
-    @ViewBuilder
-    private var modeMenu: some View {
-        if designPreviewRendering {
-            modeMenuLabel
-        } else {
-            Menu {
-                ForEach(StayAwakeMode.allCases) { mode in
-                    Button {
-                        store.selectMode(mode)
-                    } label: {
-                        if mode == store.selectedMode {
-                            Label(mode.localizedTitle, systemImage: "checkmark")
-                        } else {
-                            Text(mode.localizedTitle)
-                        }
-                    }
-                }
-            } label: {
-                modeMenuLabel
-            }
-            .menuStyle(.borderlessButton)
-            .fixedSize()
-            .help(L10n.text("awake.mode", fallback: "Display behavior"))
-        }
-    }
-
-    private var modeMenuLabel: some View {
-        menuLabel(
-            title: store.selectedMode.localizedTitle,
-            systemImage: store.selectedMode.preventsDisplaySleep ? "display" : "display.2"
-        )
-    }
-
-    @ViewBuilder
-    private var durationMenu: some View {
-        if designPreviewRendering {
-            durationMenuLabel
-        } else {
-            Menu {
-                ForEach(StayAwakeDuration.allCases) { duration in
-                    Button {
-                        store.selectDuration(duration)
-                    } label: {
-                        if duration == store.selectedDuration {
-                            Label(duration.localizedTitle, systemImage: "checkmark")
-                        } else {
-                            Text(duration.localizedTitle)
-                        }
-                    }
-                }
-            } label: {
-                durationMenuLabel
-            }
-            .menuStyle(.borderlessButton)
-            .fixedSize()
-            .help(L10n.text("awake.duration", fallback: "Duration"))
-        }
-    }
-
-    private var durationMenuLabel: some View {
-        menuLabel(title: store.selectedDuration.localizedTitle, systemImage: "clock")
-    }
-
-    private func menuLabel(title: String, systemImage: String) -> some View {
-        HStack(spacing: AppTheme.Spacing.xSmall) {
-            Image(systemName: systemImage)
-                .font(.system(size: AppTheme.TypeSize.small, weight: .medium))
-            Text(title)
+            Text(L10n.text("awake.title", fallback: "Stay Awake"))
+                .font(.system(size: AppTheme.TypeSize.cardTitle, weight: .medium))
+                .foregroundStyle(AppTheme.primaryText)
                 .lineLimit(1)
-            Image(systemName: "chevron.up.chevron.down")
-                .font(.system(size: 8, weight: .bold))
-                .foregroundStyle(AppTheme.secondaryText)
+                .fixedSize()
+
+            optionsMenu
+
+            Spacer(minLength: 0)
+
+            Toggle("", isOn: Binding(get: { store.isActive }, set: { store.setEnabled($0) }))
+                .labelsHidden()
+                .toggleStyle(AwakeSwitchToggleStyle())
+                .accessibilityLabel(L10n.text("awake.title", fallback: "Stay Awake"))
         }
-        .font(.system(size: AppTheme.TypeSize.small, weight: .medium))
-        .foregroundStyle(AppTheme.primaryText)
-        .padding(.horizontal, AppTheme.Spacing.small)
-        .padding(.vertical, AppTheme.Spacing.xSmall)
-        .background {
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(
-                    store.isActive
-                        ? AppTheme.awakeAccent.opacity(0.12)
-                        : AppTheme.pickerTrack
-                )
+    }
+
+    @ViewBuilder
+    private var optionsMenu: some View {
+        if designPreviewRendering {
+            menuLabel
+        } else {
+            Menu {
+                Picker(
+                    L10n.text("awake.duration", fallback: "Duration"),
+                    selection: Binding(get: { store.selectedDuration }, set: { store.selectDuration($0) })
+                ) {
+                    ForEach(StayAwakeDuration.allCases) { Text($0.localizedTitle).tag($0) }
+                }
+                .pickerStyle(.inline)
+                Picker(
+                    L10n.text("awake.mode", fallback: "Display behavior"),
+                    selection: Binding(get: { store.selectedMode }, set: { store.selectMode($0) })
+                ) {
+                    ForEach(StayAwakeMode.allCases) { Text($0.localizedTitle).tag($0) }
+                }
+                .pickerStyle(.inline)
+            } label: {
+                menuLabel
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .help(statusText)
+            .accessibilityLabel(L10n.text("awake.options", fallback: "Stay Awake options"))
+            .accessibilityValue(statusText)
         }
-        .overlay {
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .strokeBorder(
-                    store.isActive
-                        ? LinearGradient(
-                            colors: [
-                                AppTheme.awakeAccent.opacity(0.35),
-                                AppTheme.awakeAccent.opacity(0.15)
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                        : AppTheme.cardSpecularBorder,
-                    lineWidth: 0.5
-                )
+    }
+
+    private var menuLabel: some View {
+        HStack(spacing: 3) {
+            Text(shortStatus)
+                .font(.system(size: AppTheme.TypeSize.caption))
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+            Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold))
         }
+        .foregroundStyle(AppTheme.secondaryText)
+        .contentShape(Rectangle())
+    }
+
+    private var shortStatus: String {
+        guard store.isActive else { return L10n.text("awake.short_off", fallback: "Off") }
+        let keepsDisplayOn = store.selectedMode.preventsDisplaySleep
+        guard let expiresAt = store.expiresAt else {
+            return keepsDisplayOn
+                ? L10n.text("awake.short_indefinite_display", fallback: "No limit, screen on")
+                : L10n.text("awake.short_indefinite", fallback: "No time limit")
+        }
+        let time = DisplayDateFormatter.localTime(expiresAt)
+        return keepsDisplayOn
+            ? L10n.format("awake.short_until_display_format", fallback: "Until %@, screen on", time)
+            : L10n.format("awake.short_until_format", fallback: "Until %@", time)
     }
 
     private var statusText: String {
@@ -192,6 +106,8 @@ struct StayAwakeView: View {
 }
 
 private struct AwakeSwitchToggleStyle: ToggleStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     func makeBody(configuration: Configuration) -> some View {
         Button {
             configuration.isOn.toggle()
@@ -202,7 +118,7 @@ private struct AwakeSwitchToggleStyle: ToggleStyle {
                         ? AppTheme.awakeAccent
                         : Color.primary.opacity(0.14)
                 )
-                .frame(width: 40, height: 22)
+                .frame(width: 34, height: 20)
                 .overlay {
                     Capsule()
                         .strokeBorder(
@@ -213,14 +129,20 @@ private struct AwakeSwitchToggleStyle: ToggleStyle {
                 .overlay {
                     Circle()
                         .fill(.white)
-                        .frame(width: 18, height: 18)
+                        .frame(width: 16, height: 16)
                         .shadow(color: .black.opacity(0.18), radius: 1.5, y: 1)
-                        .offset(x: configuration.isOn ? 9 : -9)
+                        .offset(x: configuration.isOn ? 7 : -7)
                 }
         }
         .buttonStyle(.plain)
         .contentShape(Capsule())
-        .animation(.easeInOut(duration: AppTheme.Motion.quick), value: configuration.isOn)
+        .animation(
+            reduceMotion ? nil : .easeInOut(duration: AppTheme.Motion.quick), value: configuration.isOn
+        )
+        // VoiceOver reads a switch with its state instead of a plain button.
+        .accessibilityRepresentation {
+            Toggle(isOn: configuration.$isOn) { configuration.label }
+        }
     }
 }
 

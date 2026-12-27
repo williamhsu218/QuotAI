@@ -20,6 +20,8 @@ struct RenderDesignPreview {
         }
         // The renderer is packaged with a dedicated bundle ID, separate from the live app.
         UserDefaults.standard.set(tokenTheme, forKey: DefaultsKey.tokenActivityTheme)
+        let showsActivityGrid = ["--token-expanded", "--token-themes"].contains { CommandLine.arguments.contains($0) }
+        UserDefaults.standard.set(showsActivityGrid, forKey: DefaultsKey.tokenActivityExpanded)
 
         let provider: QuotaProvider =
             CommandLine.arguments.contains("--claude")
@@ -127,6 +129,10 @@ struct RenderDesignPreview {
                 size: size, nativeControls: true
             )
         } else {
+            checkPanelHeight(
+                MenuBarPanelView(
+                    store: store, antigravityStore: antigravityStore, stayAwakeStore: stayAwakeStore,
+                    claudeCodeStore: claudeCodeStore))
             let size = CGSize(width: 520, height: 880)
             try write(
                 DesignPreviewView(
@@ -144,6 +150,31 @@ struct RenderDesignPreview {
         }
     }
 
+    /// The popover follows the panel's height. A height that depends on the space
+    /// offered makes AppKit and SwiftUI resize each other until the stack overflows.
+    private static func checkPanelHeight(_ panel: some View) {
+        let defaults = UserDefaults.standard
+        let provider = defaults.object(forKey: DefaultsKey.panelProvider)
+        let expanded = defaults.object(forKey: DefaultsKey.tokenActivityExpanded)
+        defer {
+            defaults.set(provider, forKey: DefaultsKey.panelProvider)
+            defaults.set(expanded, forKey: DefaultsKey.tokenActivityExpanded)
+        }
+        for provider in QuotaProvider.allCases {
+            for isExpanded in [false, true] {
+                defaults.set(provider.rawValue, forKey: DefaultsKey.panelProvider)
+                defaults.set(isExpanded, forKey: DefaultsKey.tokenActivityExpanded)
+                let host = NSHostingController(rootView: panel)
+                let heights = [100, 300, 10_000].map {
+                    host.sizeThatFits(in: CGSize(width: 340, height: $0)).height
+                }
+                precondition(
+                    Set(heights).count == 1 && heights[0] == heights[0].rounded(),
+                    "Panel height for \(provider.rawValue) is not fixed: \(heights)")
+            }
+        }
+    }
+
     /// Uses the production Codex card and a synthetic snapshot; no provider reads.
     private static func tokenThemePreview(theme: String, colorScheme: ColorScheme) -> some View {
         VStack(alignment: .leading, spacing: 20) {
@@ -156,7 +187,7 @@ struct RenderDesignPreview {
             }
             VStack(alignment: .leading, spacing: 10) {
                 Text("Codex").font(.system(size: 14, weight: .semibold))
-                TokenActivityView(activity: tokenThemeCodexSnapshot.tokenActivity)
+                TokenActivityView(activity: UsageSnapshot.preview.tokenActivity)
             }
             .frame(width: 340, alignment: .topLeading)
         }
@@ -166,42 +197,6 @@ struct RenderDesignPreview {
         .background(Color(nsColor: .windowBackgroundColor))
         .environment(\.colorScheme, colorScheme)
         .environment(\.nativeGlassRenderingEnabled, false)
-    }
-
-    /// Keep the calendar populated relative to today instead of the dated default fixture.
-    private static var tokenThemeCodexSnapshot: UsageSnapshot {
-        let base = UsageSnapshot.preview
-        let total: Int64 = 13_500_000_000
-        let buckets = previewTokenBuckets(total: total)
-        return UsageSnapshot(
-            fetchedAt: Date(), fiveHour: base.fiveHour, sevenDay: base.sevenDay,
-            subscriptionPlan: base.subscriptionPlan, availableResetCount: base.availableResetCount,
-            resetCredits: base.resetCredits, dailyUsageBuckets: buckets,
-            tokenUsageSummary: AccountTokenUsageSummary(
-                lifetimeTokens: total, currentStreakDays: 2,
-                peakDailyTokens: buckets.map(\.tokens).max()
-            )
-        )
-    }
-
-    /// Synthetic Codex UI fixture, kept in the renderer instead of provider code.
-    private static func previewTokenBuckets(total: Int64) -> [DailyUsageBucket] {
-        let calendar = Calendar(identifier: .gregorian)
-        let formatter = DateFormatter()
-        formatter.calendar = calendar
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = calendar.timeZone
-        formatter.dateFormat = "yyyy-MM-dd"
-        let offsets = (0..<118).filter { $0 % 5 != 2 }
-        let weights = offsets.map { Int64($0 * 17 % 13 + 1) }
-        let sum = weights.reduce(0, +)
-        var remaining = total
-        return offsets.enumerated().compactMap { index, offset in
-            guard let date = calendar.date(byAdding: .day, value: -offset, to: Date()) else { return nil }
-            let tokens = index == offsets.count - 1 ? remaining : total * weights[index] / sum
-            remaining -= tokens
-            return DailyUsageBucket(startDate: formatter.string(from: date), tokens: tokens)
-        }
     }
 
     /// Synthetic states only; uses the production renderer, never live provider reads.
@@ -256,36 +251,17 @@ struct RenderDesignPreview {
     }
 
     private static var sparseCodexSnapshot: UsageSnapshot {
-        let calendar = Calendar(identifier: .gregorian)
-        let timeZone = TimeZone(identifier: "Asia/Shanghai")!
-        func date(_ day: Int, _ hour: Int, _ minute: Int) -> Date {
-            var components = DateComponents()
-            components.calendar = calendar
-            components.timeZone = timeZone
-            components.year = 2026
-            components.month = 9
-            components.day = day
-            components.hour = hour
-            components.minute = minute
-            return components.date!
-        }
-
+        let now = Date()
         return UsageSnapshot(
-            fetchedAt: date(1, 16, 0),
+            fetchedAt: now,
             fiveHour: nil,
             sevenDay: QuotaWindow(
-                kind: .sevenDay,
-                remainingPercent: 75,
-                resetsAt: date(7, 10, 29)
-            ),
+                kind: .sevenDay, remainingPercent: 75, resetsAt: now.addingTimeInterval(5.8 * 86_400)),
             subscriptionPlan: SubscriptionPlan(identifier: "prolite"),
             availableResetCount: 1,
             resetCredits: [
                 ResetCredit(
-                    grantedAt: date(1, 8, 23),
-                    expiresAt: date(21, 8, 23),
-                    status: "available"
-                )
+                    grantedAt: now, expiresAt: now.addingTimeInterval(20 * 86_400), status: "available")
             ]
         )
     }

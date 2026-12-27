@@ -16,6 +16,7 @@ public enum DefaultsKey {
     public static let panelProvider = "quotaPanelProvider"
     public static let panelAntigravityGroup = "quotaPanelAntigravityGroup"
     public static let tokenActivityTheme = "tokenActivityTheme"
+    public static let tokenActivityExpanded = "panelTokenActivityExpanded"
 
     // Providers
     public static let antigravityIntegration = "antigravityIntegrationEnabled"

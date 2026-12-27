@@ -130,6 +130,7 @@ Claude Code 当前使用官方 CLI `/usage` 查询；保留旧状态栏辅助程
 ```bash
 swiftc -swift-version 6 -strict-concurrency=complete -parse-as-library Core/*.swift \
   Core/Stores/QuotaProviderStore.swift Core/Stores/ClaudeCodeUsageStore.swift \
+  Core/Support/DateFormatting.swift \
   Core/Services/ClaudeUsageQueryClient.swift Tools/ClaudeUsageQueryProbe.swift \
   -o build/claude-usage-query-probe
 build/claude-usage-query-probe

@@ -71,16 +71,8 @@ final class QuotAIAppModel {
         claudeCode: ClaudeCodeUsageStore? = nil, history: [QuotaHistoryPoint]? = nil
     ) -> QuotAIAppModel {
         let now = Date()
-        let base = UsageSnapshot.preview
-        let sample = UsageSnapshot(
-            fetchedAt: now,
-            fiveHour: .init(kind: .fiveHour, remainingPercent: 82, resetsAt: now.addingTimeInterval(3_600)),
-            sevenDay: .init(kind: .sevenDay, remainingPercent: 93, resetsAt: now.addingTimeInterval(3 * 86_400)),
-            subscriptionPlan: base.subscriptionPlan, availableResetCount: base.availableResetCount,
-            resetCredits: base.resetCredits, dailyUsageBuckets: base.dailyUsageBuckets,
-            tokenUsageSummary: base.tokenUsageSummary)
         let model = QuotAIAppModel(
-            codex: codex ?? UsageStore(previewMode: true, previewSnapshot: sample),
+            codex: codex ?? UsageStore(previewMode: true),
             antigravity: antigravity ?? AntigravityUsageStore(previewMode: true),
             claudeCode: claudeCode ?? ClaudeCodeUsageStore(previewMode: true), previewMode: true)
         model.previewHistory = history
