@@ -76,8 +76,9 @@ git ls-files -z '*.swift' | xargs -0 swift format lint --parallel
 Format 工作流（`.github/workflows/format.yml`），它会格式化全部 Swift 源码并把结果提交到该分支，
 提交后仍需像其他改动一样审查。
 
-`--preview` 支持面板、设置窗口及隔离的额度趋势窗口；趋势可用 `dense`/`empty` 场景检查 12,000 条记录或空状态，不读取真实历史。静态渲染结果位于 `build/qa/`，Codex 主题预览位于
-`build/TokenThemePreview/`。`--render-ci` 只编译一次渲染器，覆盖 7 个面板场景、2 个设置页场景和 8 张主题预览。
+`--preview` 支持面板、设置窗口及隔离的额度历史窗口；历史可用 `dense`/`empty` 场景检查 12,000 条记录或空状态，不读取真实历史。静态渲染结果位于 `build/qa/`，Codex 主题预览位于
+`build/TokenThemePreview/`。`--render-ci` 只编译一次渲染器，覆盖 7 个面板场景、2 个设置页场景和 8 张主题预览，
+并检查面板在每个来源展开和收起时的高度固定。高度随可用空间变化会让弹窗无限调整大小，最终崩溃。
 面板和设置页使用离屏原生窗口渲染控件。仍需用实际窗口检查玻璃材质和菜单交互，不能用空白或占位图判定通过。
 
 验收应分别记录源码/测试、构建产物、原生预览以及已安装 App 的结果。
