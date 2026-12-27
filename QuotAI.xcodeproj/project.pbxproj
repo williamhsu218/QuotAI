@@ -72,6 +72,7 @@
 		65A4546127CD04FDCF36A652 /* QuotaHistoryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9FBAECB0AB0A6BA8EAE7D8E5; };
 		C10D20C4818D878988EBFC3B /* PrivateJSONFile.swift in Sources */ = {isa = PBXBuildFile; fileRef = F549A3ABD3354299E8A95215; };
 		9BC70110182D3047E8841DDD /* QuotaHistoryLedger.swift in Sources */ = {isa = PBXBuildFile; fileRef = 148D2B9CD16950388FB250AA; };
+		F2A429617F2B4F9E8AF01AD1 /* QuotaHistoryChart.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2A429617F2B4F9E8AF01AD2 /* QuotaHistoryChart.swift */; };
 		997252D3661DDB7C221B3FDD /* QuotaNotificationPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = A606F2E136C374ACBC62530E; };
 		7860378B4FE03DBA2A84253D /* ProviderQuotaSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3DDD1743302E5F5B67AFD8F; };
 		1754383D90B8B6A9C3FAFA87 /* QuotaProviderRegistry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 93A6C2E13CBBE889EB6C53DE; };
@@ -165,6 +166,7 @@
 		9FBAECB0AB0A6BA8EAE7D8E5 /* QuotaHistoryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "QuotaHistoryView.swift"; sourceTree = "<group>"; };
 		F549A3ABD3354299E8A95215 /* PrivateJSONFile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PrivateJSONFile.swift"; sourceTree = "<group>"; };
 		148D2B9CD16950388FB250AA /* QuotaHistoryLedger.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "QuotaHistoryLedger.swift"; sourceTree = "<group>"; };
+		F2A429617F2B4F9E8AF01AD2 /* QuotaHistoryChart.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuotaHistoryChart.swift; sourceTree = "<group>"; };
 		A606F2E136C374ACBC62530E /* QuotaNotificationPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "QuotaNotificationPolicy.swift"; sourceTree = "<group>"; };
 		D3DDD1743302E5F5B67AFD8F /* ProviderQuotaSnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ProviderQuotaSnapshot.swift"; sourceTree = "<group>"; };
 		93A6C2E13CBBE889EB6C53DE /* QuotaProviderRegistry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "QuotaProviderRegistry.swift"; sourceTree = "<group>"; };
@@ -252,6 +254,7 @@
 				F549A3ABD3354299E8A95215 /* PrivateJSONFile.swift */,
 
 				148D2B9CD16950388FB250AA /* QuotaHistoryLedger.swift */,
+				F2A429617F2B4F9E8AF01AD2 /* QuotaHistoryChart.swift */,
 
 				A606F2E136C374ACBC62530E /* QuotaNotificationPolicy.swift */,
 			); path = "Features"; sourceTree = "<group>"; };
@@ -420,6 +423,7 @@
 				C10D20C4818D878988EBFC3B /* PrivateJSONFile.swift in Sources */,
 
 				9BC70110182D3047E8841DDD /* QuotaHistoryLedger.swift in Sources */,
+				F2A429617F2B4F9E8AF01AD1 /* QuotaHistoryChart.swift in Sources */,
 
 				997252D3661DDB7C221B3FDD /* QuotaNotificationPolicy.swift in Sources */,
 

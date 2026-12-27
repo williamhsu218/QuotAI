@@ -195,7 +195,6 @@
 
 // QuotAI 3.0
 "claude.auto.off" = "仅手动查询";
-"history.all" = "全部来源";
 "history.chart" = "剩余额度变化";
 "history.clear" = "清空历史记录";
 "history.clear_confirm" = "清空本机保存的全部额度历史？";
@@ -255,10 +254,6 @@
 "widget.automatic_title" = "QuotAI · 自动总览";
 "widget.automatic_detail" = "跟随应用选择。需要独立选择额度时，请添加“可选额度”组件。";
 
-"history.legend" = "图表图例";
-"history.selection_more_format" = "另有 %d 项";
-"history.selection_hint" = "将鼠标移到图表上以查看记录。";
-"history.chart_sampled" = "图表已简化显示；下表列出全部记录。";
 "history.table_count_format" = "全部记录（%d 条）";
 "history.column_recorded" = "记录时间";
 "history.column_provider" = "来源";
@@ -266,7 +261,6 @@
 "history.column_remaining" = "剩余额度";
 "history.column_reset" = "重置时间";
 "history.table" = "额度历史明细，按时间从新到旧排列";
-"history.remaining_accessibility_format" = "剩余额度 %d%%";
 
 "usage.local_source_with_history" = "来源：本机日志与历史台账";
 "usage.history_title" = "Token 历史";
@@ -312,3 +306,11 @@
 "settings.source_off" = "已关闭";
 "claude.query.saved_result" = "上次查询结果";
 "usage.history_clear_short" = "清空…";
+"history.empty_recording" = "下次刷新额度时会记录第一条。";
+"history.local_only" = "只存在这台 Mac 上，最多 30 天";
+"history.group" = "模型组";
+"history.range_empty" = "这段时间没有记录";
+"history.no_sample" = "没有数据";
+"history.ran_out_once_format" = "%@额度用尽 1 次";
+"history.ran_out_format" = "%@额度用尽 %d 次";
+"history.never_ran_out" = "没有用尽过";

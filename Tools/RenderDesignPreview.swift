@@ -96,6 +96,17 @@ struct RenderDesignPreview {
                 .padding(14).frame(width: size.width, height: size.height)
                 .background(Color(nsColor: .windowBackgroundColor))
                 .environment(\.colorScheme, colorScheme), size: size)
+        } else if CommandLine.arguments.contains("--history") {
+            let size = CGSize(width: 820, height: 720)
+            let model = QuotAIAppModel.preview(
+                history: CommandLine.arguments.contains("--empty") ? [] : QuotaHistoryFixtures.points())
+            model.refreshHistory()
+            try write(
+                QuotaHistoryView(model: model)
+                    .background(Color(nsColor: .windowBackgroundColor))
+                    .environment(\.colorScheme, colorScheme)
+                    .frame(width: size.width, height: size.height),
+                size: size, nativeControls: true)
         } else if CommandLine.arguments.contains("--token-themes") {
             let size = CGSize(width: 388, height: 470)
             try write(

@@ -161,6 +161,7 @@ build_preview() {
     "$ROOT_DIR"/App/Views/*.swift \
     "${preview_entrypoints[@]}" \
     "$ROOT_DIR"/Tools/AntigravityQuotaFixtures.swift \
+    "$ROOT_DIR"/Tools/QuotaHistoryFixtures.swift \
     -framework SwiftUI \
     -framework AppKit
 
@@ -264,6 +265,7 @@ build_preview_renderer() {
     "$ROOT_DIR"/App/Views/*.swift \
     "$ROOT_DIR"/Tools/RenderDesignPreview.swift \
     "$ROOT_DIR"/Tools/AntigravityQuotaFixtures.swift \
+    "$ROOT_DIR"/Tools/QuotaHistoryFixtures.swift \
     -framework SwiftUI \
     -framework AppKit
 

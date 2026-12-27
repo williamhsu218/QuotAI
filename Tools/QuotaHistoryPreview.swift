@@ -14,7 +14,9 @@ struct QuotaHistoryPreview {
         } else if arguments.contains("light") {
             app.appearance = NSAppearance(named: .aqua)
         }
-        let model = QuotAIAppModel.preview(history: samples(arguments: arguments))
+        let model = QuotAIAppModel.preview(
+            history: arguments.contains("--empty")
+                ? [] : QuotaHistoryFixtures.points(minutesApart: arguments.contains("--dense") ? 5 : 20))
         model.refreshHistory()
         model.historyWindow.show()
         if arguments.contains("--minimum-size") {
@@ -32,42 +34,6 @@ struct QuotaHistoryPreview {
             }
         }
         withExtendedLifetime((model, frameLog, timer)) { app.run() }
-    }
-
-    private static func samples(arguments: [String]) -> [QuotaHistoryPoint] {
-        if arguments.contains("--empty") { return [] }
-        let now = Date()
-        let sources: [(QuotaProvider, String, String)] = [
-            (.codex, "Codex", ""),
-            (.claudeCode, "Claude Code", "Claude Opus 5.5"),
-            (.antigravity, "Antigravity", "Gemini 3.8 Flash"),
-            (.antigravity, "Antigravity", "Gemini 4 Argon · Extended reasoning and long context"),
-            (.antigravity, "Antigravity", "Claude Opus 5.5 · Shared model quota pool")
-        ]
-        let dense = arguments.contains("--dense")
-        let count = dense ? 1_200 : 24
-        var points: [QuotaHistoryPoint] = []
-        for (sourceIndex, source) in sources.enumerated() {
-            for kind in QuotaKind.allCases {
-                for index in 0..<count {
-                    let date = now.addingTimeInterval(-Double(count - 1 - index) * 60)
-                    let reset = sourceIndex == 4 ? nil : date.addingTimeInterval(kind == .fiveHour ? 18_000 : 604_800)
-                    let percent =
-                        dense
-                        ? (index * 7 + sourceIndex * 19) % 101
-                        : max(0, 95 - sourceIndex * 13 - index * (kind == .fiveHour ? 2 : 1))
-                    let point = QuotaHistoryPoint(
-                        provider: source.0, providerName: source.1,
-                        groupID: "fixture-\(sourceIndex)", groupName: source.2,
-                        window: kind, timestamp: date,
-                        remainingPercent: percent,
-                        resetsAt: reset
-                    )
-                    points.append(point)
-                }
-            }
-        }
-        return points.sorted { $0.timestamp == $1.timestamp ? $0.id < $1.id : $0.timestamp < $1.timestamp }
     }
 }
 

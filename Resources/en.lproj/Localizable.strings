@@ -195,7 +195,6 @@
 
 // QuotAI 3.0
 "claude.auto.off" = "Manual only";
-"history.all" = "All providers";
 "history.chart" = "Remaining quota over time";
 "history.clear" = "Clear History";
 "history.clear_confirm" = "Clear all locally recorded quota history?";
@@ -255,10 +254,6 @@
 "widget.automatic_title" = "QuotAI · Automatic Overview";
 "widget.automatic_detail" = "Follows the app. For independent quota selection, add Choose Quota instead.";
 
-"history.legend" = "Chart legend";
-"history.selection_more_format" = "+%d more";
-"history.selection_hint" = "Point at the chart to inspect a sample.";
-"history.chart_sampled" = "Chart is simplified for display; the table lists every sample.";
 "history.table_count_format" = "All samples (%d)";
 "history.column_recorded" = "Recorded";
 "history.column_provider" = "Provider";
@@ -266,7 +261,6 @@
 "history.column_remaining" = "Remaining";
 "history.column_reset" = "Resets";
 "history.table" = "Recorded quota samples, newest first";
-"history.remaining_accessibility_format" = "Remaining %d%%";
 
 "usage.local_source_with_history" = "From local logs & history";
 "usage.history_title" = "Token History";
@@ -312,3 +306,11 @@
 "settings.source_off" = "Off";
 "claude.query.saved_result" = "Last result";
 "usage.history_clear_short" = "Clear…";
+"history.empty_recording" = "The first sample is added the next time a provider refreshes.";
+"history.local_only" = "Kept only on this Mac, up to 30 days";
+"history.group" = "Model group";
+"history.range_empty" = "No samples in this range";
+"history.no_sample" = "No data";
+"history.ran_out_once_format" = "%@: ran out once";
+"history.ran_out_format" = "%@: ran out %d times";
+"history.never_ran_out" = "Never ran out";
