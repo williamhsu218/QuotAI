@@ -21,6 +21,7 @@ final class QuotAIAppModel {
     let claudeCode: ClaudeCodeUsageStore
     let registry: QuotaProviderRegistry
     let previewMode: Bool
+    /// Loaded only while the history window is open.
     private(set) var history: [QuotaHistoryPoint] = []
     private(set) var historyError: String?
     private(set) var localTokenUsage: [QuotaProvider: LocalTokenUsageResult] = [:]
@@ -223,6 +224,16 @@ final class QuotAIAppModel {
         }
     }
 
+    func releaseHistory() {
+        guard !previewMode else { return }
+        let previous = historyTask
+        historyTask = Task { [weak self] in
+            await previous?.value
+            guard let self, !self.historyWindow.isOpen else { return }
+            self.history = []
+        }
+    }
+
     func clearHistory() {
         if previewMode {
             history = []
@@ -276,8 +287,9 @@ final class QuotAIAppModel {
                 await previous?.value
                 guard let self else { return }
                 do {
-                    self.history = try await self.ledger.record(snapshots)
-                    self.historyError = nil
+                    try await self.ledger.record(snapshots)
+                    if self.historyWindow.isOpen { self.history = try await self.ledger.load() }
+                    if self.historyError != nil { self.historyError = nil }
                 } catch {
                     self.historyError = L10n.text("history.write_failed", fallback: "Local history could not be saved.")
                 }
@@ -344,7 +356,7 @@ final class QuotAIAppModel {
         guard seconds > 0, claudeCode.automaticRefreshAllowed else { return }
         automaticClaudeTask = Task { [weak self] in
             while !Task.isCancelled {
-                do { try await Task.sleep(for: .seconds(seconds)) } catch { return }
+                do { try await Task.sleep(for: .seconds(seconds), tolerance: .seconds(60)) } catch { return }
                 guard let self, self.started else { return }
                 await self.claudeCode.automaticRefresh()
             }

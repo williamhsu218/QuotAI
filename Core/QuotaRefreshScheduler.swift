@@ -23,8 +23,11 @@ final class QuotaRefreshScheduler {
         let tick = tick
         loop = Task {
             while !Task.isCancelled {
-                let configured = interval()
-                do { try await Task.sleep(for: .seconds(RefreshInterval.normalized(configured))) } catch { return }
+                let seconds = RefreshInterval.normalized(interval())
+                // The tolerance lets macOS combine this wakeup with others.
+                do {
+                    try await Task.sleep(for: .seconds(seconds), tolerance: .seconds(min(60, seconds / 10)))
+                } catch { return }
                 guard !Task.isCancelled else { return }
                 tick()
             }

@@ -5,6 +5,7 @@ import SwiftUI
 final class QuotaHistoryWindowController: NSObject, NSWindowDelegate {
     private weak var model: QuotAIAppModel?
     private var window: NSWindow?
+    var isOpen: Bool { window != nil }
 
     init(model: QuotAIAppModel) { self.model = model }
 
@@ -40,5 +41,8 @@ final class QuotaHistoryWindowController: NSObject, NSWindowDelegate {
         NSApp.activate(ignoringOtherApps: true)
     }
 
-    func windowWillClose(_ notification: Notification) { window = nil }
+    func windowWillClose(_ notification: Notification) {
+        window = nil
+        model?.releaseHistory()
+    }
 }

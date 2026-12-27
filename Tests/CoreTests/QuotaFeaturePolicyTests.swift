@@ -72,16 +72,21 @@ struct QuotaFeaturePolicyTests {
         defer { directory.remove() }
         let url = directory.file("insights/history.json")
         let ledger = QuotaHistoryLedger(url: url)
-        _ = try await ledger.record([featureSample(50, at: now)], at: now)
-        let values = try await ledger.record(
-            [featureSample(40, at: now.addingTimeInterval(5))], at: now.addingTimeInterval(5))
+        try await ledger.record([featureSample(50, at: now)], at: now)
+        try await ledger.record([featureSample(40, at: now.addingTimeInterval(5))], at: now.addingTimeInterval(5))
+        let values = try await ledger.load(at: now.addingTimeInterval(5))
         #expect(values.count == 1 && values.first?.remainingPercent == 40)
         let reloaded = try await QuotaHistoryLedger(url: url).load(at: now.addingTimeInterval(5))
         #expect(reloaded == values)
-        let permissions = try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? Int
-        #expect(permissions == 0o600)
+        let folder = url.deletingLastPathComponent()
+        let files = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+        #expect(!files.isEmpty)
+        for file in files {
+            let path = folder.appendingPathComponent(file).path
+            #expect(try FileManager.default.attributesOfItem(atPath: path)[.posixPermissions] as? Int == 0o600)
+        }
         try await ledger.clear()
-        #expect(!FileManager.default.fileExists(atPath: url.path))
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).isEmpty)
         #expect(try await ledger.load(at: now).isEmpty)
     }
 
@@ -92,17 +97,50 @@ struct QuotaFeaturePolicyTests {
         let ledger = QuotaHistoryLedger(url: directory.file("history.json"), maximumSamples: 2, retention: 180)
         for offset in [0, 60, 120] {
             let date = now.addingTimeInterval(Double(offset))
-            _ = try await ledger.record([featureSample(50, at: date)], at: date)
+            try await ledger.record([featureSample(50, at: date)], at: date)
         }
         #expect(try await ledger.load(at: now.addingTimeInterval(120)).count == 2)
         let date = now.addingTimeInterval(180)
-        let skipped = try await ledger.record(
+        try await ledger.record(
             [
                 featureSample(50, at: date, reset: date.addingTimeInterval(-1)),
                 featureSample(50, at: date, historical: true)
             ], at: date)
-        #expect(skipped.count == 2)
+        #expect(try await ledger.load(at: now.addingTimeInterval(120)).count == 2)
         #expect(try await ledger.load(at: now.addingTimeInterval(400)).isEmpty)
+    }
+
+    @Test("New history is appended to a journal, which is merged into the earlier file and survives a cut-off line")
+    func historyJournal() async throws {
+        let directory = try TemporaryDirectory()
+        defer { directory.remove() }
+        let url = directory.file("history.json")
+        let journal = directory.file("history.journal")
+        let date = { (minute: Int) in now.addingTimeInterval(Double(minute) * 60) }
+        // The main file is the format that earlier versions wrote.
+        let earlier = QuotaHistoryPoint(
+            provider: .codex, providerName: "Codex", groupID: "default", groupName: "", window: .fiveHour,
+            timestamp: date(0), remainingPercent: 90, resetsAt: nil)
+        try PrivateJSONFile.write([earlier], to: url)
+        let original = try Data(contentsOf: url)
+
+        let ledger = QuotaHistoryLedger(url: url)
+        try await ledger.record([featureSample(80, at: date(1))], at: date(1))
+        try await ledger.record([featureSample(80, at: date(1))], at: date(1))
+        #expect(try Data(contentsOf: url) == original)
+        #expect(try Data(contentsOf: journal).split(separator: 0x0A).count == 1)
+
+        let handle = try FileHandle(forWritingTo: journal)
+        try handle.seekToEnd()
+        try handle.write(contentsOf: Data(#"{"provider":"co"#.utf8) + Data([0x0A]))
+        try handle.close()
+        let restarted = QuotaHistoryLedger(url: url)
+        try await restarted.record([featureSample(70, at: date(2))], at: date(2))
+        #expect(try await restarted.load(at: date(2)).map(\.remainingPercent) == [90, 80, 70])
+
+        for minute in 3...600 { try await restarted.record([featureSample(60, at: date(minute))], at: date(minute)) }
+        #expect(try Data(contentsOf: journal).split(separator: 0x0A).count < 200)
+        #expect(try await restarted.load(at: date(600)).count == 601)
     }
 
     @Test("Widget values disappear at reset and old samples are explicitly stale")

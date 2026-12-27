@@ -205,7 +205,6 @@ private struct HistoryContent: Equatable {
 }
 
 private extension QuotaHistoryPoint {
-    var seriesID: String { "\(provider.rawValue)/\(groupID)/\(window.rawValue)" }
     var quotaLabel: String { [groupName, window.displayName].filter { !$0.isEmpty }.joined(separator: " · ") }
 }
 

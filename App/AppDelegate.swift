@@ -18,6 +18,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
     /// Re-renders the status item so reset windows and stale snapshots are
     /// reflected even when no store value changes.
     private var statusItemClock: Timer?
+    private var renderedPresentation: MenuBarPresentation?
 
     private lazy var refreshMenuItem: NSMenuItem = {
         let item = NSMenuItem(title: "", action: #selector(refreshFromQuickMenu(_:)), keyEquivalent: "")
@@ -423,7 +424,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
                 self?.updateStatusItemAppearance()
             }
         }
-        timer.tolerance = 10
+        timer.tolerance = 20
         RunLoop.main.add(timer, forMode: .common)
         statusItemClock = timer
     }
@@ -461,6 +462,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
         guard let button = statusItem?.button else { return }
 
         let presentation = menuBarPresentation
+        guard presentation != renderedPresentation else { return }
+        renderedPresentation = presentation
         let composite = MenuBarStatusRenderer.image(for: presentation)
 
         button.image = composite
