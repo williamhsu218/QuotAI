@@ -314,3 +314,4 @@
 "history.ran_out_once_format" = "%@: ran out once";
 "history.ran_out_format" = "%@: ran out %d times";
 "history.never_ran_out" = "Never ran out";
+"widget.as_of_format" = "As of %@";

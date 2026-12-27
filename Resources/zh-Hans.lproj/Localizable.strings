@@ -314,3 +314,4 @@
 "history.ran_out_once_format" = "%@额度用尽 1 次";
 "history.ran_out_format" = "%@额度用尽 %d 次";
 "history.never_ran_out" = "没有用尽过";
+"widget.as_of_format" = "%@ 的数据";

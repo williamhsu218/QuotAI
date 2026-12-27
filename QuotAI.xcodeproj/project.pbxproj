@@ -28,6 +28,8 @@
 		400000000000000000000006 /* CodexBinaryLocator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000006 /* CodexBinaryLocator.swift */; };
 		400000000000000000000007 /* CodexAppServerClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000007 /* CodexAppServerClient.swift */; };
 		400000000000000000000008 /* UsageStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000008 /* UsageStore.swift */; };
+		4A4F79B66BCEF96DB483A0BC /* AppTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000009 /* AppTheme.swift */; };
+		AC85B6A208D6D99ADD3C4D3B /* DateFormatting.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90000000000000000000000A /* DateFormatting.swift */; };
 		400000000000000000000009 /* AppTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000009 /* AppTheme.swift */; };
 		40000000000000000000000A /* DateFormatting.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90000000000000000000000A /* DateFormatting.swift */; };
 		F2A429617F2B4F9E8AF01AC1 /* ProviderRowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2A429617F2B4F9E8AF01AC2 /* ProviderRowView.swift */; };
@@ -441,7 +443,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		1B8FA4189FD26B93781E2C2A = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (540309AA02482BAAD0F56681, BD78E0E6A9BE21582514BD81, B958B90F55F633F7D924BB19, 2A0CCF84C1F88043DC09D791,  830178F7D09D8CC6FBED64C1,  B968BB49CE6018FBE6ADC738, ); runOnlyForDeploymentPostprocessing = 0; };
+		1B8FA4189FD26B93781E2C2A = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (540309AA02482BAAD0F56681, BD78E0E6A9BE21582514BD81, B958B90F55F633F7D924BB19, 2A0CCF84C1F88043DC09D791,  830178F7D09D8CC6FBED64C1,  B968BB49CE6018FBE6ADC738, 4A4F79B66BCEF96DB483A0BC /* AppTheme.swift in Sources */, AC85B6A208D6D99ADD3C4D3B /* DateFormatting.swift in Sources */, ); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXSourcesBuildPhase section */
 
 /* Begin XCBuildConfiguration section */

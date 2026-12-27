@@ -75,10 +75,10 @@ struct RenderDesignPreview {
             let medium = CommandLine.arguments.contains("--widget-medium")
             let expired = CommandLine.arguments.contains("--widget-expired")
             let stale = CommandLine.arguments.contains("--widget-stale")
-            let rows = [82, 93, 76, 61, 0, 19].enumerated().map { index, percent in
+            let rows = [82, 93, 12, 34, 44, 88].enumerated().map { index, percent in
                 WidgetQuotaRow(
-                    id: "sample/\(index)", providerID: ["codex", "antigravity", "claudeCode"][index / 2],
-                    title: ["Codex", "Antigravity · Gemini", "Claude Code"][index / 2],
+                    id: "sample/\(index)", providerID: ["codex", "claudeCode", "antigravity"][index / 2],
+                    title: ["Codex", "Claude Code", "Antigravity · Claude"][index / 2],
                     window: index % 2 == 0 ? "5h" : "7d",
                     remainingPercent: percent, resetsAt: now.addingTimeInterval(expired ? -1 : 3_600),
                     fetchedAt: now.addingTimeInterval(stale ? -2_000 : 0), historical: stale)

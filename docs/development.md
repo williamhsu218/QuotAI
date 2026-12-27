@@ -212,7 +212,7 @@ open "/Applications/QuotAI.app"
 
 `QuotAIAppModel` 持有稳定的 `QuotaProviderRegistry`、Store 与可选功能控制器。AppDelegate、面板与设置统一从注册表解析来源及刷新目标。实现 `QuotaProviderPlugin`，提供 descriptor、独立 Store、生命周期和 `ProviderQuotaSnapshot` 后即可注册；新的适配器默认复用通用额度视图及菜单栏/通知/趋势/小组件投影。注册表验证重复 ID，Codex 为保留回退；原有持久化 ID 与设置键保持不变。这里的插件是编译期适配模块，不加载第三方二进制或脚本。
 
-`Core` 是 SPM 可测试 target，包含 Services/Stores/Support/Features/Widget 的无 UI 数据层。`App` 仅负责原生桥接与视图，WidgetKit 扩展只编译共享快照、私有文件写入、共用额度视图和本地化。新增源文件可运行 `python3 script/configure_platform_targets.py`，脚本幂等同步工程及平台 target；版本更新必须同时修改 App/Widget 的版本，打包验证会检查一致性。
+`Core` 是 SPM 可测试 target，包含 Services/Stores/Support/Features/Widget 的无 UI 数据层。`App` 仅负责原生桥接与视图，WidgetKit 扩展只编译共享快照、私有文件写入、共用额度视图、主题、日期格式化和本地化。新增源文件可运行 `python3 script/configure_platform_targets.py`，脚本幂等同步工程及平台 target；版本更新必须同时修改 App/Widget 的版本，打包验证会检查一致性。
 
 ### 签名、小组件与更新
 
