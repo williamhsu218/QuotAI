@@ -22,7 +22,9 @@
 "usage.local_empty" = "No token counts found in local session logs";
 "usage.streak_format" = "%d-day streak";
 "usage.streak_single_format" = "%d-day streak";
+"usage.streak_short_format" = "%dd streak";
 "usage.lifetime_format" = "Total %@";
+"usage.exact_tokens_format" = "%@ tokens";
 "usage.today_tag" = "Today";
 "usage.accessibility_grid" = "Token activity contribution grid";
 
@@ -70,7 +72,7 @@
 "action.retry_cache" = "Retry Saving Cache";
 "status.waiting_for_login" = "Waiting for sign-in";
 "status.refresh_failed" = "Refresh failed";
-"status.cache_write_failed" = "Updated · Cache not saved";
+"status.cache_write_failed" = "Updated · Not cached";
 "action.display_provider" = "Display Provider";
 "action.retry" = "Retry";
 "action.more" = "More";
@@ -319,3 +321,4 @@
 "history.ran_out_format" = "%@: ran out %d times";
 "history.never_ran_out" = "Never ran out";
 "widget.as_of_format" = "As of %@";
+"widget.as_of_day_format" = "As of %@";

@@ -374,7 +374,7 @@ render_preview() {
         exit 2
       fi
       ;;
-    sparse|expanded)
+    sparse|expanded|long-streak)
       if [[ "$provider" != "codex" ]]; then
         echo "$scenario scenario is only available for Codex" >&2
         exit 2
@@ -382,7 +382,7 @@ render_preview() {
       output="$qa_root/implementation-$language-$appearance-codex-$scenario.png"
       ;;
     *)
-      echo "scenario must be standard, sparse, expanded, a Claude report scenario or an Argon scenario" >&2
+      echo "scenario must be standard, sparse, expanded, long-streak, a Claude report scenario or an Argon scenario" >&2
       exit 2
       ;;
   esac
@@ -395,6 +395,7 @@ render_preview() {
   [[ "$scenario" == "sparse" ]] && renderer_arguments+=(--sparse)
   [[ "$provider" == "codex" && "$scenario" == "expired" ]] && renderer_arguments+=(--codex-expired)
   [[ "$scenario" == "expanded" ]] && renderer_arguments+=(--token-expanded)
+  [[ "$scenario" == "long-streak" ]] && renderer_arguments+=(--long-streak)
   renderer_arguments+=(-AppleLanguages "($language)")
   "$renderer" "${renderer_arguments[@]}"
   echo "$output"
@@ -485,6 +486,7 @@ case "$MODE" in
     render_preview zh-Hans dark antigravity signin
     render_preview zh-Hans light claude cache-failure
     render_preview zh-Hans light codex expired
+    render_preview en light codex long-streak
     render_preview en dark antigravity expired
     render_preview zh-Hans light claude expired
     render_settings en light codex general
@@ -524,7 +526,7 @@ case "$MODE" in
     package_release
     ;;
   *)
-    echo "usage: $0 [run|--debug|--logs|--telemetry|--verify|--preview [panel|settings|history] [general|sources|alerts|about] [system|light|dark]|--render-ci|--render-token-themes [en|zh-Hans] [output]|--render-preview [en|zh-Hans] [light|dark] [codex|antigravity|claude] [standard|sparse|expanded|recent|waiting|stale|single|weekly|inactive|expired|signin|timeout|cache-failure]|--render-settings [en|zh-Hans] [light|dark] [codex|antigravity|claude] [general|sources|alerts|about]|--package-release]" >&2
+    echo "usage: $0 [run|--debug|--logs|--telemetry|--verify|--preview [panel|settings|history] [general|sources|alerts|about] [system|light|dark]|--render-ci|--render-token-themes [en|zh-Hans] [output]|--render-preview [en|zh-Hans] [light|dark] [codex|antigravity|claude] [standard|sparse|expanded|long-streak|recent|waiting|stale|single|weekly|inactive|expired|signin|timeout|cache-failure]|--render-settings [en|zh-Hans] [light|dark] [codex|antigravity|claude] [general|sources|alerts|about]|--package-release]" >&2
     exit 2
     ;;
 esac

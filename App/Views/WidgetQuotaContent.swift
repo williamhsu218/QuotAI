@@ -141,7 +141,10 @@ private struct WidgetProviderTable: View {
     private func row(_ provider: WidgetProviderQuota) -> some View {
         let windows = [provider.fiveHour, provider.sevenDay].map { row in row.map { WidgetWindow(row: $0, date: date) }
         }
-        let subtitle = [provider.detail, windows.lazy.compactMap { $0?.staleText }.first].compactMap { $0 }
+        let stale = windows.lazy.compactMap { $0 }.first { $0.staleText != nil }
+        // Next to a model group there is no room for both the date and the time.
+        let staleText = provider.detail == nil ? stale?.staleText : stale?.shortStaleText
+        let subtitle = [provider.detail, staleText].compactMap { $0 }
         return HStack(spacing: 14) {
             HStack(spacing: 8) {
                 WidgetProviderMark(providerID: provider.providerID, size: 16)
@@ -201,6 +204,13 @@ private struct WidgetWindow: @MainActor Identifiable {
         guard isKnown, row.isStale(at: date) else { return nil }
         return L10n.format(
             "widget.as_of_format", fallback: "As of %@", DisplayDateFormatter.clockTime(row.fetchedAt, now: date))
+    }
+
+    /// The time for today, otherwise only the date.
+    var shortStaleText: String? {
+        guard let staleText else { return nil }
+        guard let day = DisplayDateFormatter.pastDay(row.fetchedAt, now: date) else { return staleText }
+        return L10n.format("widget.as_of_day_format", fallback: "As of %@", day)
     }
 
     var note: String {

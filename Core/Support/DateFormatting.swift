@@ -54,15 +54,6 @@ enum DisplayDateFormatter {
         return formatter
     }()
 
-    private static let localTimeFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.locale = L10n.locale
-        formatter.timeZone = .autoupdatingCurrent
-        formatter.timeStyle = .short
-        formatter.dateStyle = .none
-        return formatter
-    }()
-
     static func resetText(for date: Date?, now: Date = Date()) -> String {
         guard let date else {
             return L10n.text("date.reset_unknown", fallback: "Reset time unknown")
@@ -126,6 +117,11 @@ enum DisplayDateFormatter {
         displayCalendar.isDate(date, inSameDayAs: now) ? timeFormatter.string(from: date) : dayAndTime(date, now: now)
     }
 
+    /// Only the date, or nil when it is today.
+    static func pastDay(_ date: Date, now: Date = Date()) -> String? {
+        displayCalendar.isDate(date, inSameDayAs: now) ? nil : axisDayFormatter.string(from: date)
+    }
+
     static func resetSummary(for date: Date?, now: Date = Date()) -> String {
         guard let date else { return L10n.text("date.reset_unknown", fallback: "Reset time unknown") }
         let short = shortReset(for: date, now: now)
@@ -161,7 +157,7 @@ enum DisplayDateFormatter {
     }
 
     static func localTime(_ date: Date) -> String {
-        localTimeFormatter.string(from: date)
+        timeFormatter.string(from: date)
     }
 
     static func updatedText(for date: Date, now: Date = Date()) -> String {

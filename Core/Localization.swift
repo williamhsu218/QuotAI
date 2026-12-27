@@ -2,7 +2,7 @@ import Foundation
 
 public enum L10n {
     static var cacheWriteWarning: String {
-        text("status.cache_write_failed", fallback: "Updated · Cache not saved")
+        text("status.cache_write_failed", fallback: "Updated · Not cached")
     }
 
     public static var isSimplifiedChinese: Bool {

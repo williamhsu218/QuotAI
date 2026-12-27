@@ -551,15 +551,19 @@ struct MenuBarPanelView: View {
         selectedStore.isLoading
     }
 
+    /// Short enough for the footer. The card and the tooltip give the reason.
     private func statusMessage(at date: Date) -> String {
         if !isSelectedProviderLoading {
             if isAwaitingSignIn(effectiveQuotaProvider) {
                 return L10n.text("status.waiting_for_login", fallback: "Waiting for sign-in")
             }
-            if case .failed = selectedStore.phase,
-                effectiveQuotaProvider == .claudeCode || effectiveQuotaProvider == .antigravity
-            {
+            if case .failed = selectedStore.phase {
                 return L10n.text("status.refresh_failed", fallback: "Refresh failed")
+            }
+            if effectiveQuotaProvider == .claudeCode, !claudeCodeStore.cacheWriteFailed {
+                return claudeCodeStore.snapshot.map {
+                    DisplayDateFormatter.updatedText(for: $0.lastCallbackAt, now: date)
+                } ?? L10n.text("panel.not_queried", fallback: "Not queried yet")
             }
         }
         return selectedStore.statusMessage(at: date)

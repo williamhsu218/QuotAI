@@ -131,15 +131,18 @@ private struct TokenActivityContent: View {
                 }
                 .foregroundStyle(AppTheme.primaryText)
                 if let note {
-                    Text(note)
-                        .font(.system(size: AppTheme.TypeSize.small))
-                        .monospacedDigit()
-                        .foregroundStyle(isPartial ? AppTheme.quotaAttention.text : AppTheme.secondaryText)
+                    // A long streak must not push the total out of the row.
+                    ViewThatFits(in: .horizontal) {
+                        Text(note)
+                        if let shortNote { Text(shortNote) }
+                    }
+                    .font(.system(size: AppTheme.TypeSize.small))
+                    .monospacedDigit()
+                    .foregroundStyle(isPartial ? AppTheme.quotaAttention.text : AppTheme.secondaryText)
                 }
             }
             .lineLimit(1)
-
-            Spacer(minLength: 0)
+            .frame(maxWidth: .infinity, alignment: .leading)
 
             if isExpanded {
                 hoveredDayText
@@ -170,11 +173,24 @@ private struct TokenActivityContent: View {
     private var note: String? {
         if isPartial { return L10n.text("usage.partial", fallback: "Incomplete data") }
         if isHistorical { return L10n.text("widget.historical", fallback: "Previous query") }
-        let streak = activity.summary?.currentStreakDays.flatMap { $0 > 0 ? $0 : nil }.map {
-            L10n.format(
-                $0 == 1 ? "usage.streak_single_format" : "usage.streak_format",
-                fallback: "%d-day streak", $0)
-        }
+        return totals(
+            streak: streakDays.map {
+                L10n.format(
+                    $0 == 1 ? "usage.streak_single_format" : "usage.streak_format",
+                    fallback: "%d-day streak", $0)
+            })
+    }
+
+    private var shortNote: String? {
+        guard !isPartial, !isHistorical, let streakDays else { return nil }
+        return totals(streak: L10n.format("usage.streak_short_format", fallback: "%dd streak", streakDays))
+    }
+
+    private var streakDays: Int? {
+        activity.summary?.currentStreakDays.flatMap { $0 > 0 ? $0 : nil }
+    }
+
+    private func totals(streak: String?) -> String? {
         let lifetime = activity.summary?.formattedLifetimeTokens.map {
             L10n.format(
                 "usage.lifetime_format", fallback: "Total %@",
@@ -292,8 +308,9 @@ private struct TokenActivityContent: View {
             return DisplayDateFormatter.activityDate(day.date) + today + " · "
                 + L10n.text("history.no_sample", fallback: "No data")
         }
-        let exact = "\(DisplayDateFormatter.exactTokens(day.tokens)) tokens"
+        let exact = L10n.format(
+            "usage.exact_tokens_format", fallback: "%@ tokens", DisplayDateFormatter.exactTokens(day.tokens))
         return DisplayDateFormatter.activityDate(day.date) + today + ": " + exact
-            + (day.tokens == 0 ? "" : " (\(day.formattedTokens))")
+            + (day.tokens < 1_000 ? "" : " (\(amount(for: day)))")
     }
 }
