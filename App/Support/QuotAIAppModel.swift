@@ -176,6 +176,11 @@ final class QuotAIAppModel {
         if !started { process(registry.snapshots(at: Date()), display: registry.displaySnapshots(at: Date())) }
     }
 
+    func menuBarPreferencesDidChange() {
+        preferencesDidChange()
+        NotificationCenter.default.post(name: .menuBarQuotaPreferencesDidChange, object: nil)
+    }
+
     func setNotificationsEnabled(_ enabled: Bool) async {
         let allowed = enabled ? await notifications.requestPermission() : false
         defaults.set(allowed, forKey: DefaultsKey.quotaNotifications)

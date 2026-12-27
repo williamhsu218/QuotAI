@@ -117,9 +117,9 @@ build_preview() {
   esac
 
   case "$settings_tab" in
-    general|menuBar|providers|features|about) ;;
+    general|sources|alerts|about) ;;
     *)
-      echo "settings tab must be general, menuBar, providers, features, or about" >&2
+      echo "settings tab must be general, sources, alerts, or about" >&2
       exit 2
       ;;
   esac
@@ -412,14 +412,10 @@ render_settings() {
     exit 2
   fi
 
-  local settings_arguments=(--settings)
+  local settings_arguments=(--settings "--tab=$settings_tab")
   case "$settings_tab" in
-    general) ;;
-    menuBar) settings_arguments+=(--menu-bar) ;;
-    providers) settings_arguments+=(--providers) ;;
-    features) settings_arguments+=(--features) ;;
-    about) settings_arguments+=(--about) ;;
-    *) echo "settings tab must be general, menuBar, providers, features, or about" >&2; exit 2 ;;
+    general|sources|alerts|about) ;;
+    *) echo "settings tab must be general, sources, alerts, or about" >&2; exit 2 ;;
   esac
   if [[ "$settings_tab" != "general" ]]; then
     output="${output%.png}-$settings_tab.png"
@@ -518,7 +514,7 @@ case "$MODE" in
     package_release
     ;;
   *)
-    echo "usage: $0 [run|--debug|--logs|--telemetry|--verify|--preview [panel|settings|history] [general|menuBar|providers|features|about] [system|light|dark]|--render-ci|--render-token-themes [en|zh-Hans] [output]|--render-preview [en|zh-Hans] [light|dark] [codex|antigravity|claude] [standard|sparse|expanded|recent|waiting|stale|single|weekly|inactive|expired|signin|timeout|cache-failure]|--render-settings [en|zh-Hans] [light|dark] [codex|antigravity|claude] [general|menuBar|providers|features|about]|--package-release]" >&2
+    echo "usage: $0 [run|--debug|--logs|--telemetry|--verify|--preview [panel|settings|history] [general|sources|alerts|about] [system|light|dark]|--render-ci|--render-token-themes [en|zh-Hans] [output]|--render-preview [en|zh-Hans] [light|dark] [codex|antigravity|claude] [standard|sparse|expanded|recent|waiting|stale|single|weekly|inactive|expired|signin|timeout|cache-failure]|--render-settings [en|zh-Hans] [light|dark] [codex|antigravity|claude] [general|sources|alerts|about]|--package-release]" >&2
     exit 2
     ;;
 esac

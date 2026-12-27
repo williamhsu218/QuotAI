@@ -22,7 +22,7 @@ private final class NativeSettingsPreviewWindow {
         )
         let hostingController = NSHostingController(rootView: content)
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 480, height: 420),
+            contentRect: NSRect(x: 0, y: 0, width: SettingsView.width, height: tab.height),
             styleMask: [.titled, .closable, .miniaturizable],
             backing: .buffered,
             defer: false
@@ -139,10 +139,6 @@ struct DesignPreviewApp: App {
                     )
                 }
             }
-            .environment(
-                \.pickerAnimationDuration, CommandLine.arguments.contains("--slow-picker") ? 2 : AppTheme.Motion.quick
-            )
-            .environment(\.pickerReduceMotionOverride, CommandLine.arguments.contains("--reduce-motion"))
         }
         .windowResizability(.contentSize)
 

@@ -59,44 +59,6 @@ enum AppTheme {
         dark: NSColor(white: 1.0, alpha: 0.10)
     )
 
-    // Used by the settings window.
-    static let cardBackground = adaptiveColor(
-        light: NSColor(white: 0.0, alpha: 0.035),
-        dark: NSColor(white: 1.0, alpha: 0.055)
-    )
-    static let cardSpecularBorder = LinearGradient(
-        stops: [
-            .init(
-                color: adaptiveColor(
-                    light: NSColor(white: 1.0, alpha: 0.65),
-                    dark: NSColor(white: 1.0, alpha: 0.16)
-                ),
-                location: 0.00
-            ),
-            .init(
-                color: adaptiveColor(
-                    light: NSColor(white: 0.0, alpha: 0.06),
-                    dark: NSColor(white: 1.0, alpha: 0.04)
-                ),
-                location: 1.00
-            )
-        ],
-        startPoint: .top,
-        endPoint: .bottom
-    )
-    static let pickerTrack = adaptiveColor(
-        light: NSColor(white: 0.0, alpha: 0.06),
-        dark: NSColor(white: 1.0, alpha: 0.08)
-    )
-    static let pickerSelectedBackground = adaptiveColor(
-        light: NSColor(white: 1.0, alpha: 0.95),
-        dark: NSColor(white: 1.0, alpha: 0.18)
-    )
-    static let pickerSelectedShadow = adaptiveColor(
-        light: NSColor(white: 0.0, alpha: 0.10),
-        dark: NSColor(white: 0.0, alpha: 0.30)
-    )
-
     static let quotaHealthy = QuotaPalette(
         accent: adaptiveColor(
             light: NSColor(srgbRed: 0.07, green: 0.60, blue: 0.40, alpha: 1),
@@ -199,66 +161,9 @@ private struct AppPanelSurfaceModifier: ViewModifier {
     }
 }
 
-/// Shared content surface inside the system glass panel. Feature-specific
-/// palettes belong to marks and controls, not an extra opaque card background.
-struct AppCardSurfaceModifier: ViewModifier {
-    var cornerRadius: CGFloat = 10
-    var tintColor: Color? = nil
-    var isActive: Bool = false
-
-    @Environment(\.colorScheme) private var colorScheme
-
-    func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        content
-            .background {
-                if let tintColor, isActive {
-                    shape
-                        .fill(tintColor.opacity(colorScheme == .dark ? 0.12 : 0.08))
-                } else {
-                    shape
-                        .fill(AppTheme.cardBackground)
-                }
-            }
-            .overlay {
-                if let tintColor, isActive {
-                    shape
-                        .strokeBorder(
-                            LinearGradient(
-                                colors: [
-                                    tintColor.opacity(colorScheme == .dark ? 0.45 : 0.35),
-                                    tintColor.opacity(colorScheme == .dark ? 0.20 : 0.15)
-                                ],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            ),
-                            lineWidth: 0.75
-                        )
-                } else {
-                    shape
-                        .strokeBorder(AppTheme.cardSpecularBorder, lineWidth: 0.75)
-                }
-            }
-    }
-}
-
 extension View {
     func appPanelSurface() -> some View {
         modifier(AppPanelSurfaceModifier())
-    }
-
-    func appCardSurface(
-        cornerRadius: CGFloat = 10,
-        tintColor: Color? = nil,
-        isActive: Bool = false
-    ) -> some View {
-        modifier(
-            AppCardSurfaceModifier(
-                cornerRadius: cornerRadius,
-                tintColor: tintColor,
-                isActive: isActive
-            )
-        )
     }
 
     func appRaisedSurface() -> some View {

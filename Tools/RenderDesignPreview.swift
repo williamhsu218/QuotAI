@@ -106,15 +106,9 @@ struct RenderDesignPreview {
         } else if CommandLine.arguments.contains("--menubar-matrix") {
             try write(menuBarMatrix(colorScheme: colorScheme), size: CGSize(width: 480, height: 400))
         } else if CommandLine.arguments.contains("--settings") {
-            let size = CGSize(width: 480, height: 420)
-            let initialTab: SettingsTab =
-                CommandLine.arguments.contains("--features")
-                ? .features
-                : CommandLine.arguments.contains("--about")
-                    ? .about
-                    : CommandLine.arguments.contains("--menu-bar")
-                        ? .menuBar
-                        : CommandLine.arguments.contains("--providers") ? .providers : .general
+            let initialTab =
+                SettingsTab.allCases.first { CommandLine.arguments.contains("--tab=\($0.rawValue)") } ?? .general
+            let size = CGSize(width: SettingsView.width, height: initialTab.height)
             try write(
                 SettingsView(
                     store: store,
@@ -125,6 +119,8 @@ struct RenderDesignPreview {
                 )
                 .environment(\.colorScheme, colorScheme)
                 .environment(\.nativeGlassRenderingEnabled, false)
+                .environment(\.designPreviewRendering, true)
+                .background(Color(nsColor: .windowBackgroundColor))
                 .frame(width: size.width, height: size.height),
                 size: size, nativeControls: true
             )

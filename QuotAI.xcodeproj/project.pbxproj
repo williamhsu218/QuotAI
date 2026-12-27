@@ -101,7 +101,7 @@
 		F2A429617F2B4F9E8AF01AB1 /* SessionLogFinder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionLogFinder.swift; sourceTree = "<group>"; };
 		980000000000000000000004 /* QuotaProviderStores.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuotaProviderStores.swift; sourceTree = "<group>"; };
 		980000000000000000000002 /* PreferenceKeys.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreferenceKeys.swift; sourceTree = "<group>"; };
-		970000000000000000000002 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PickerSelectionBackground.swift; sourceTree = "<group>"; };
+		970000000000000000000002 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SourceSettingsView.swift; sourceTree = "<group>"; };
 		960000000000000000000004 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuotaRefreshScheduler.swift; sourceTree = "<group>"; };
 		960000000000000000000002 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProcessIO.swift; sourceTree = "<group>"; };
 		950000000000000000000001 /* AntigravityModelAccess.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AntigravityModelAccess.swift; sourceTree = "<group>"; };

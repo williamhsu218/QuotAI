@@ -185,20 +185,6 @@ python3 script/finalize_release.py 3.0.5
 逐步手动执行上传和更新源提交时，也必须在本机安装验收后调用 `--finalize`；只有 `CLEANUP_STATUS=complete` 才表示本次发布收尾完成，`deferred` 的产物须保留并按回执原因处理后重试。
 自动收尾核验文件、签名与使用状态；系统“储存空间 → 应用程序”的图形列表仍在本机发布验收时复核。
 
-滑块连续性探针（需要已解锁的 macOS 图形会话；使用独立小窗口，不访问真实偏好或业务数据）：
-
-```bash
-mkdir -p /tmp/quotai-picker-motion
-xcrun swiftc -parse-as-library -target arm64-apple-macosx14.0 \
-  App/Support/AppTheme.swift App/Views/PickerSelectionBackground.swift \
-  Tools/PickerContinuityProbe.swift -o /tmp/quotai-picker-motion/probe \
-  -framework AppKit -framework SwiftUI -framework QuartzCore
-/tmp/quotai-picker-motion/probe /tmp/quotai-picker-motion/result.json
-```
-
-探针检查呈现图层在连续布局、高度变化和中途反向切换时的运动连续性，以及减少动态效果下即时到位。
-它不代替正式弹窗的交互与观感验收。
-
 当前版本的测试、构建和安装状态以[版本说明](../Design/release-notes-3.0.11.md)为准，
 不能沿用旧版本的验收结果。
 
