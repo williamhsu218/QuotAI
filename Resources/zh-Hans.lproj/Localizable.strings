@@ -19,10 +19,12 @@
 "usage.local_estimate" = "含旧版归档日志的估算用量";
 "usage.local_loading" = "正在读取本机会话日志…";
 "usage.local_unavailable" = "无法完整读取本机会话日志";
-"usage.local_empty" = "本机会话日志暂无 token 记录";
+"usage.local_empty" = "本机会话日志暂无 Token 记录";
 "usage.streak_format" = "连续 %d 天";
 "usage.streak_single_format" = "连续 %d 天";
+"usage.streak_short_format" = "连续 %d 天";
 "usage.lifetime_format" = "累计 %@";
+"usage.exact_tokens_format" = "%@ Token";
 "usage.today_tag" = "今天";
 "usage.accessibility_grid" = "Token 历史活跃度方框图";
 
@@ -319,3 +321,4 @@
 "history.ran_out_format" = "%@额度用尽 %d 次";
 "history.never_ran_out" = "没有用尽过";
 "widget.as_of_format" = "%@ 的数据";
+"widget.as_of_day_format" = "%@的数据";

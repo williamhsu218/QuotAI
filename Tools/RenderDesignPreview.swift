@@ -54,7 +54,9 @@ struct RenderDesignPreview {
             previewMode: true,
             previewSnapshot: CommandLine.arguments.contains("--codex-expired")
                 ? expiredCodexSnapshot
-                : CommandLine.arguments.contains("--sparse") ? sparseCodexSnapshot : nil
+                : CommandLine.arguments.contains("--long-streak")
+                    ? longStreakCodexSnapshot
+                    : CommandLine.arguments.contains("--sparse") ? sparseCodexSnapshot : nil
         )
         let agScenario =
             CommandLine.arguments.first { $0.hasPrefix("--ag-state=") }
@@ -269,6 +271,16 @@ struct RenderDesignPreview {
             fiveHour: .init(kind: .fiveHour, remainingPercent: 3, resetsAt: now.addingTimeInterval(-30)),
             sevenDay: .init(kind: .sevenDay, remainingPercent: 75, resetsAt: now.addingTimeInterval(86_400)),
             availableResetCount: 0, resetCredits: [])
+    }
+
+    private static var longStreakCodexSnapshot: UsageSnapshot {
+        let sample = UsageSnapshot.preview
+        return UsageSnapshot(
+            fetchedAt: sample.fetchedAt, fiveHour: sample.fiveHour, sevenDay: sample.sevenDay,
+            subscriptionPlan: sample.subscriptionPlan,
+            availableResetCount: sample.availableResetCount, resetCredits: sample.resetCredits,
+            dailyUsageBuckets: sample.dailyUsageBuckets,
+            tokenUsageSummary: AccountTokenUsageSummary(lifetimeTokens: 111_601_258_469, currentStreakDays: 1_288))
     }
 
     private static var sparseCodexSnapshot: UsageSnapshot {

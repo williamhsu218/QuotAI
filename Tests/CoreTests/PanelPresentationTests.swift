@@ -57,5 +57,9 @@ func shortResetTimes() throws {
     #expect(DisplayDateFormatter.resetSummary(for: now.addingTimeInterval(7_980), now: now) == "Resets in 2h 13m")
     #expect(DisplayDateFormatter.clockTime(now.addingTimeInterval(7_980), now: now) == "14:13")
     #expect(DisplayDateFormatter.clockTime(try date(day: 28, hour: 2, minute: 5), now: now) == "Mon 02:05")
+    // Every time in the panel uses the same clock, so an afternoon hour is not "2:05 PM".
+    #expect(DisplayDateFormatter.localTime(try date(day: 27, hour: 14, minute: 5)) == "14:05")
+    #expect(DisplayDateFormatter.pastDay(now.addingTimeInterval(-3_600), now: now) == nil)
+    #expect(DisplayDateFormatter.pastDay(try date(day: 26, hour: 23, minute: 59), now: now) == "Dec 26")
     #expect(DisplayDateFormatter.resetSummary(for: nil, now: now) == "Reset time unknown")
 }
