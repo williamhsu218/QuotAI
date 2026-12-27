@@ -317,13 +317,16 @@ final class QuotAIAppModel {
         localTokenSyncTask?.cancel()
         localTokenSyncTask = nil
         guard !targets.isEmpty else { return }
-        localTokenSyncTask = Task { [weak self] in
+        // Archives usage before a conversation can be deleted. The panel reads
+        // the logs itself while it is open, so this can run rarely and yield.
+        localTokenSyncTask = Task(priority: .utility) { [weak self] in
             while !Task.isCancelled {
                 for provider in targets {
                     guard let self, self.started, !Task.isCancelled else { return }
                     await self.refreshLocalTokenUsage(for: provider)
                 }
-                do { try await Task.sleep(for: .seconds(300)) } catch { return }
+                let seconds = ProcessInfo.processInfo.isLowPowerModeEnabled ? 3_600 : 900
+                do { try await Task.sleep(for: .seconds(seconds), tolerance: .seconds(120)) } catch { return }
             }
         }
     }

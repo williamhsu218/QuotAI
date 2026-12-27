@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		F2A429617F2B4F9E8AF01AA2 /* LocalTokenUsageReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2A429617F2B4F9E8AF01AA1 /* LocalTokenUsageReader.swift */; };
+		F2A429617F2B4F9E8AF01AB2 /* SessionLogFinder.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2A429617F2B4F9E8AF01AB1 /* SessionLogFinder.swift */; };
 		980000000000000000000003 = {isa = PBXBuildFile; fileRef = 980000000000000000000004; };
 		980000000000000000000001 = {isa = PBXBuildFile; fileRef = 980000000000000000000002; };
 		970000000000000000000001 = {isa = PBXBuildFile; fileRef = 970000000000000000000002; };
@@ -96,6 +97,7 @@
 
 /* Begin PBXFileReference section */
 		F2A429617F2B4F9E8AF01AA1 /* LocalTokenUsageReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalTokenUsageReader.swift; sourceTree = "<group>"; };
+		F2A429617F2B4F9E8AF01AB1 /* SessionLogFinder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionLogFinder.swift; sourceTree = "<group>"; };
 		980000000000000000000004 /* QuotaProviderStores.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuotaProviderStores.swift; sourceTree = "<group>"; };
 		980000000000000000000002 /* PreferenceKeys.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreferenceKeys.swift; sourceTree = "<group>"; };
 		970000000000000000000002 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PickerSelectionBackground.swift; sourceTree = "<group>"; };
@@ -207,7 +209,7 @@
 			path = App;
 			sourceTree = "<group>";
 		};
-		800000000000000000000003 /* Services */ = {isa = PBXGroup; children = (F2A429617F2B4F9E8AF01AA1, 940000000000000000000002, 920000000000000000000003, 900000000000000000000006, 900000000000000000000007, 900000000000000000000020, ); path = Services; sourceTree = "<group>"; };
+		800000000000000000000003 /* Services */ = {isa = PBXGroup; children = (F2A429617F2B4F9E8AF01AA1, F2A429617F2B4F9E8AF01AB1, 940000000000000000000002, 920000000000000000000003, 900000000000000000000006, 900000000000000000000007, 900000000000000000000020, ); path = Services; sourceTree = "<group>"; };
 		800000000000000000000004 /* Stores */ = {isa = PBXGroup; children = (980000000000000000000004, 930000000000000000000003, 920000000000000000000005, 900000000000000000000008, 900000000000000000000021, 90000000000000000000001D,
 				93A6C2E13CBBE889EB6C53DE /* QuotaProviderRegistry.swift */,
 			); path = Stores; sourceTree = "<group>"; };
@@ -366,6 +368,7 @@
 				400000000000000000000004,
 				400000000000000000000005,
 				F2A429617F2B4F9E8AF01AA2 /* LocalTokenUsageReader.swift in Sources */,
+				F2A429617F2B4F9E8AF01AB2 /* SessionLogFinder.swift in Sources */,
 				400000000000000000000006,
 				400000000000000000000007,
 				40000000000000000000001E,

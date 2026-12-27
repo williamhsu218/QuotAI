@@ -1,5 +1,6 @@
 import CoreFoundation
 import CryptoKit
+import Darwin
 import Foundation
 
 struct LocalTokenUsageResult: Equatable, Sendable {
@@ -17,68 +18,104 @@ struct LocalTokenUsageResult: Equatable, Sendable {
 /// Reads local session records for the selected provider and, when configured with
 /// a private ledger URL, archives daily token totals for deleted session files so
 /// removing a conversation never erases recorded token activity.
+///
+/// Session logs only grow at the end and can reach gigabytes, so a log is parsed
+/// once: later reads continue where the previous one stopped, also after a restart.
 actor LocalTokenUsageReader {
     private struct FileStamp: Codable, Equatable {
         let size: Int
         let modifiedMillis: Int64
     }
 
-    private struct Sample {
-        let date: Date
-        let tokens: Int64
-    }
-
-    private struct FileUsage {
-        let stamp: FileStamp
-        var days: [String: Int64] = [:]
-        var messages: [String: Sample] = [:]
-        var isPartial = false
-    }
-
-    private struct DiscoveredFile {
-        let url: URL
-        let rootID: String
-        let key: String
-    }
-
-    private struct DiscoveryResult {
-        let files: [DiscoveredFile]
-        let healthyRoots: Set<String>
-    }
-
     private struct DailyMessageUsage: Codable, Equatable {
         let day: String
         let tokens: Int64
+
+        /// Usage for one message is cumulative, so the larger value is the later one.
+        func isNewer(than other: DailyMessageUsage) -> Bool { (day, tokens) > (other.day, other.tokens) }
     }
 
-    private struct TrackedFile: Codable, Equatable {
+    /// Where parsing stopped, and a check that the text before it is the same.
+    private struct ResumePoint: Codable, Equatable {
+        let offset: Int
+        let fingerprint: UInt64
+    }
+
+    private struct TrackedFile: Codable {
         let rootID: String
+        /// Nil when the log could not be read to the end.
         let stamp: FileStamp?
         let timeZoneIdentifier: String
         let days: [String: Int64]
         let messages: [String: DailyMessageUsage]?
         var isArchived = false
+        // Not present in version 1 ledgers.
+        var resume: ResumePoint?
+        var skippedRecords: Bool?
+        var identifiesRecords: Bool?
+    }
+
+    private struct ParsedLog {
+        var days: [String: Int64] = [:]
+        var messages: [String: DailyMessageUsage] = [:]
+        /// Some records can never be counted, such as one without a time.
+        var skippedRecords = false
+        /// The log ended early, for example because it was replaced meanwhile.
+        var isIncomplete = false
+        var resume: ResumePoint?
+    }
+
+    private struct LogWithoutUsage {
+        let stamp: FileStamp
+        let skippedRecords: Bool
+    }
+
+    private struct DiscoveredFile {
+        let log: SessionLogFinder.File
+        let rootID: String
+        let key: String
+    }
+
+    /// What a line needs to be counted, besides its own text.
+    private struct LogContext {
+        let provider: QuotaProvider
+        /// The folder shared by all copies of one Antigravity conversation.
+        let conversation: String
+        let dates: UsageDates
     }
 
     private struct LedgerArchive: Codable {
-        static let currentVersion = 1
+        /// Version 1 added up every copy of an Antigravity record.
+        static let currentVersion = 2
         var version: Int = currentVersion
         var providers: [String: [String: TrackedFile]] = [:]
     }
 
+    private struct Totals {
+        let days: [String: Int64]
+        let hasArchivedHistory: Bool
+    }
+
     private static let recordLimit = 16 * 1024 * 1024
     private static let ledgerLimit = 32 * 1024 * 1024
-    private static let metadataKeys: Set<URLResourceKey> = [
-        .isRegularFileKey, .isSymbolicLinkKey, .contentModificationDateKey, .fileSizeKey
-    ]
+    private static let chunkSize = 1024 * 1024
+    /// Smaller logs are read again in full; that costs less than keeping a resume point.
+    private static let resumeThreshold = 256 * 1024
+    private static let fingerprintLength = 4 * 1024
+    private static let ledgerSaveInterval: TimeInterval = 600
+    private static let antigravityLogFolders: Set<String> = ["logs", "sessions", "chats"]
 
     private let home: URL
     private let claudeDirectory: URL?
     private let ledgerURL: URL?
-    private var cache: [QuotaProvider: [URL: FileUsage]] = [:]
     private var ledger: LedgerArchive?
+    /// Used only while there is no readable ledger.
+    private var unsavedFiles: [String: [String: TrackedFile]] = [:]
+    private var logsWithoutUsage: [String: [String: LogWithoutUsage]] = [:]
+    private var totals: [String: Totals] = [:]
     private var ledgerNeedsSave = false
-    private var timeZone: TimeZone?
+    private var ledgerSavedAt: Date?
+    private var usageDates: UsageDates?
 
     init(
         home: URL = FileManager.default.homeDirectoryForCurrentUser,
@@ -99,19 +136,26 @@ actor LocalTokenUsageReader {
 
     func clearHistory() throws {
         if let ledgerURL {
-            do {
-                let values = try ledgerURL.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
-                guard values.isRegularFile == true, values.isSymbolicLink != true else {
-                    throw CocoaError(.fileWriteNoPermission)
+            for url in [Self.previousLedgerURL(for: ledgerURL), ledgerURL] {
+                do {
+                    let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+                    guard values.isRegularFile == true, values.isSymbolicLink != true else {
+                        throw CocoaError(.fileWriteNoPermission)
+                    }
+                    try FileManager.default.removeItem(at: url)
+                } catch let error as CocoaError
+                    where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile
+                {
+                    // A ledger that was never written is already clear.
                 }
-                try FileManager.default.removeItem(at: ledgerURL)
-            } catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile {
-                // A ledger that was never written is already clear.
             }
         }
-        cache.removeAll()
+        unsavedFiles.removeAll()
+        logsWithoutUsage.removeAll()
+        totals.removeAll()
         ledger = LedgerArchive()
         ledgerNeedsSave = false
+        ledgerSavedAt = nil
     }
 
     func read(
@@ -120,90 +164,70 @@ actor LocalTokenUsageReader {
         guard provider == .antigravity || provider == .claudeCode else {
             return LocalTokenUsageResult(activity: nil, isPartial: false)
         }
-        if timeZone != calendar.timeZone {
-            timeZone = calendar.timeZone
-            cache.removeAll()
+        let dates: UsageDates
+        if let usageDates, usageDates.calendar.timeZone == calendar.timeZone {
+            dates = usageDates
+        } else {
+            dates = UsageDates(timeZone: calendar.timeZone)
+            usageDates = dates
         }
-        let dates = UsageDates(timeZone: calendar.timeZone)
-        var partial = false
+        var partial = !loadLedger()
 
-        if let ledgerURL, ledger == nil {
-            do {
-                let loaded =
-                    try PrivateJSONFile.read(LedgerArchive.self, from: ledgerURL, maximumBytes: Self.ledgerLimit)
-                    ?? LedgerArchive()
-                guard loaded.version == LedgerArchive.currentVersion else {
-                    throw CocoaError(.fileReadCorruptFile)
-                }
-                ledger = loaded
-            } catch {
-                // Keep the on-disk ledger intact if it cannot be read. Try again on the next scan.
-                partial = true
-            }
-        }
-
+        let id = provider.rawValue
+        let timeZoneIdentifier = calendar.timeZone.identifier
         let discovery = try discoverFiles(provider, partial: &partial)
-        let previous = ledger?.providers[provider.rawValue] ?? [:]
-        var trackedFiles = previous
-        var scanned: [URL: FileUsage] = [:]
-        var foundFiles: Set<String> = []
-        var filesWithFreshMessages: Set<String> = []
-        var liveMessages: [String: Sample] = [:]
+        var tracked = ledger?.providers[id] ?? unsavedFiles[id] ?? [:]
+        var changed = false
+        var savesNow = false
+        // A canceled read keeps the logs that were already finished.
+        defer { if changed { store(tracked, for: id) } }
 
-        for discovered in discovery.files {
+        for file in discovery.files {
             try Task.checkCancellation()
-            let file = discovered.url
-            foundFiles.insert(discovered.key)
+            let stamp = FileStamp(size: file.log.size, modifiedMillis: Self.millis(file.log.modified))
+            let saved = tracked[file.key]
+            let isCurrent =
+                saved?.timeZoneIdentifier == timeZoneIdentifier
+                && (provider != .antigravity || saved?.identifiesRecords == true)
+            let resumable = isCurrent ? saved : nil
+            if let resumable, resumable.stamp == stamp {
+                partial = partial || resumable.skippedRecords == true
+                if resumable.isArchived {
+                    tracked[file.key]?.isArchived = false
+                    changed = true
+                    savesNow = true
+                }
+                continue
+            }
+            if saved == nil, let empty = logsWithoutUsage[id]?[file.key], empty.stamp == stamp {
+                partial = partial || empty.skippedRecords
+                continue
+            }
             do {
-                let metadata = try file.resourceValues(forKeys: Self.metadataKeys)
-                guard metadata.isRegularFile == true, metadata.isSymbolicLink == false,
-                    let size = metadata.fileSize, let modified = metadata.contentModificationDate
-                else {
-                    partial = true
-                    continue
-                }
-                let stamp = FileStamp(size: size, modifiedMillis: Self.millis(modified))
-                let cached = cache[provider]?[file]
-                let saved = previous[discovered.key]
-                let usage: FileUsage
-                if let cached, cached.stamp == stamp, !cached.isPartial {
-                    usage = cached
-                } else if provider == .antigravity, let saved, saved.stamp == stamp,
-                    saved.timeZoneIdentifier == calendar.timeZone.identifier
-                {
-                    usage = FileUsage(stamp: stamp, days: saved.days)
-                } else {
-                    usage = try readFile(file, provider: provider, stamp: stamp, dates: dates)
-                }
-                scanned[file] = usage
-                if usage.isPartial {
-                    partial = true
-                    if saved != nil { continue }
-                }
-                guard !usage.days.isEmpty || !usage.messages.isEmpty else {
-                    trackedFiles.removeValue(forKey: discovered.key)
-                    continue
-                }
-                filesWithFreshMessages.insert(discovered.key)
-                for (id, sample) in usage.messages {
-                    if let old = liveMessages[id], (old.date, old.tokens) >= (sample.date, sample.tokens) { continue }
-                    liveMessages[id] = sample
-                }
-                if var saved, saved.stamp == stamp, saved.timeZoneIdentifier == calendar.timeZone.identifier {
-                    saved.isArchived = false
-                    trackedFiles[discovered.key] = saved
-                } else {
-                    let savedMessages = usage.messages.mapValues {
-                        DailyMessageUsage(day: dates.day.string(from: $0.date), tokens: $0.tokens)
+                let context = LogContext(
+                    provider: provider,
+                    conversation: "\(file.rootID)|\(Self.conversation(of: file.log.relativePath))", dates: dates)
+                let parsed = try Self.parse(file.log, stamp: stamp, context: context, continuing: resumable)
+                partial = partial || parsed.skippedRecords || parsed.isIncomplete
+                // Keep the earlier totals when a log could not be read to the end.
+                if parsed.isIncomplete, saved != nil { continue }
+                guard !parsed.days.isEmpty || !parsed.messages.isEmpty else {
+                    if tracked.removeValue(forKey: file.key) != nil { changed = true }
+                    if !parsed.isIncomplete {
+                        logsWithoutUsage[id, default: [:]][file.key] = LogWithoutUsage(
+                            stamp: stamp, skippedRecords: parsed.skippedRecords)
                     }
-                    trackedFiles[discovered.key] = TrackedFile(
-                        rootID: discovered.rootID,
-                        stamp: usage.isPartial ? nil : stamp,
-                        timeZoneIdentifier: calendar.timeZone.identifier,
-                        days: usage.days,
-                        messages: savedMessages.isEmpty ? nil : savedMessages
-                    )
+                    continue
                 }
+                logsWithoutUsage[id]?[file.key] = nil
+                tracked[file.key] = TrackedFile(
+                    rootID: file.rootID, stamp: parsed.isIncomplete ? nil : stamp,
+                    timeZoneIdentifier: timeZoneIdentifier, days: parsed.days,
+                    messages: parsed.messages.isEmpty ? nil : parsed.messages,
+                    resume: parsed.resume, skippedRecords: parsed.skippedRecords ? true : nil,
+                    identifiesRecords: provider == .antigravity ? true : nil)
+                changed = true
+                savesNow = savesNow || saved == nil || (parsed.resume != nil && saved?.resume == nil)
             } catch is CancellationError {
                 throw CancellationError()
             } catch {
@@ -211,74 +235,142 @@ actor LocalTokenUsageReader {
             }
         }
         try Task.checkCancellation()
-        cache[provider] = scanned
 
-        for (key, var tracked) in previous where !tracked.isArchived && !foundFiles.contains(key) {
-            if discovery.healthyRoots.contains(tracked.rootID) {
-                tracked.isArchived = true
-                trackedFiles[key] = tracked
+        let found = Set(discovery.files.map(\.key))
+        if let known = logsWithoutUsage[id], known.count > found.count {
+            logsWithoutUsage[id] = known.filter { found.contains($0.key) }
+        }
+        for (key, file) in tracked where !file.isArchived && !found.contains(key) {
+            if ledger == nil {
+                tracked[key] = nil
+                changed = true
+            } else if discovery.healthyRoots.contains(file.rootID) {
+                tracked[key]?.isArchived = true
+                changed = true
+                savesNow = true
             } else {
                 partial = true
             }
         }
+        if changed {
+            store(tracked, for: id)
+            changed = false
+        }
+        if !saveLedger(now: now, immediately: savesNow) { partial = true }
 
-        if var archive = ledger, trackedFiles != previous {
-            archive.providers[provider.rawValue] = trackedFiles.isEmpty ? nil : trackedFiles
-            ledger = archive
+        let totals = self.totals[id] ?? Self.aggregate(tracked, provider: provider)
+        self.totals[id] = totals
+        return result(from: totals, isPartial: partial, now: now, dates: dates)
+    }
+
+    private func store(_ files: [String: TrackedFile], for id: String) {
+        totals[id] = nil
+        if ledger == nil {
+            unsavedFiles[id] = files
+        } else {
+            ledger?.providers[id] = files.isEmpty ? nil : files
             ledgerNeedsSave = true
         }
-        if ledgerNeedsSave, let ledger, let ledgerURL {
-            do {
-                try PrivateJSONFile.write(ledger, to: ledgerURL, maximumBytes: Self.ledgerLimit)
-                ledgerNeedsSave = false
-            } catch {
-                partial = true
-            }
-        }
+    }
 
-        let (days, hasArchivedHistory) = Self.aggregate(
-            files: trackedFiles, filesWithFreshMessages: filesWithFreshMessages,
-            liveMessages: liveMessages, dates: dates
-        )
+    private static func previousLedgerURL(for ledgerURL: URL) -> URL {
+        ledgerURL.appendingPathExtension("previous")
+    }
+
+    /// Returns false when a ledger exists but cannot be read. It is then left
+    /// unchanged on disk and tried again on the next read.
+    private func loadLedger() -> Bool {
+        guard let ledgerURL, ledger == nil else { return true }
+        do {
+            var loaded =
+                try PrivateJSONFile.read(LedgerArchive.self, from: ledgerURL, maximumBytes: Self.ledgerLimit)
+                ?? LedgerArchive()
+            guard (1...LedgerArchive.currentVersion).contains(loaded.version) else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            if loaded.version < LedgerArchive.currentVersion {
+                // Earlier releases cannot read the new version. Keep their file.
+                let previous = Self.previousLedgerURL(for: ledgerURL)
+                if !FileManager.default.fileExists(atPath: previous.path) {
+                    try? FileManager.default.copyItem(at: ledgerURL, to: previous)
+                }
+            }
+            loaded.version = LedgerArchive.currentVersion
+            for (id, files) in unsavedFiles {
+                loaded.providers[id, default: [:]].merge(files) { _, current in current }
+                totals[id] = nil
+                ledgerNeedsSave = true
+            }
+            unsavedFiles.removeAll()
+            ledger = loaded
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    /// An active log changes on every read. Its totals can be rebuilt from the
+    /// log, so they are written less often than an archived conversation.
+    private func saveLedger(now: Date, immediately: Bool) -> Bool {
+        guard ledgerNeedsSave, let ledger, let ledgerURL else { return true }
+        if !immediately, let ledgerSavedAt, now >= ledgerSavedAt,
+            now.timeIntervalSince(ledgerSavedAt) < Self.ledgerSaveInterval
+        {
+            return true
+        }
+        do {
+            try PrivateJSONFile.write(ledger, to: ledgerURL, maximumBytes: Self.ledgerLimit)
+            ledgerNeedsSave = false
+            ledgerSavedAt = now
+            return true
+        } catch {
+            ledgerSavedAt = nil
+            return false
+        }
+    }
+
+    private func result(
+        from totals: Totals, isPartial: Bool, now: Date, dates: UsageDates
+    ) -> LocalTokenUsageResult {
         let today = dates.day.string(from: now)
-        let buckets = days.keys.filter { $0 <= today }.sorted().map {
-            DailyUsageBucket(startDate: $0, tokens: days[$0, default: 0])
+        let buckets = totals.days.keys.filter { $0 <= today }.sorted().map {
+            DailyUsageBucket(startDate: $0, tokens: totals.days[$0, default: 0])
         }
         guard !buckets.isEmpty else {
             return LocalTokenUsageResult(
-                activity: nil, isPartial: partial, hasArchivedHistory: hasArchivedHistory)
+                activity: nil, isPartial: isPartial, hasArchivedHistory: totals.hasArchivedHistory)
         }
         let summary = AccountTokenUsageSummary(
             lifetimeTokens: buckets.reduce(0) { Self.sum($0, $1.tokens) },
-            currentStreakDays: currentStreak(days, now: now, dates: dates),
+            currentStreakDays: currentStreak(totals.days, now: now, dates: dates),
             peakDailyTokens: buckets.map(\.tokens).max())
         return LocalTokenUsageResult(
             activity: TokenActivity(dailyUsageBuckets: buckets, summary: summary),
-            isPartial: partial,
-            hasArchivedHistory: hasArchivedHistory)
+            isPartial: isPartial,
+            hasArchivedHistory: totals.hasArchivedHistory)
     }
 
-    private static func aggregate(
-        files: [String: TrackedFile], filesWithFreshMessages: Set<String>, liveMessages: [String: Sample],
-        dates: UsageDates
-    ) -> (days: [String: Int64], hasArchivedHistory: Bool) {
+    private static func aggregate(_ files: [String: TrackedFile], provider: QuotaProvider) -> Totals {
         var days: [String: Int64] = [:]
         var hasArchivedHistory = false
-        var messages = liveMessages.mapValues {
-            (usage: DailyMessageUsage(day: dates.day.string(from: $0.date), tokens: $0.tokens), archived: false)
+        var files = files
+        if provider == .antigravity {
+            let oldFiles = files.filter { $0.value.identifiesRecords != true }
+            days = totalsWithoutCopies(Array(oldFiles.values))
+            hasArchivedHistory = !days.isEmpty && oldFiles.values.contains(where: \.isArchived)
+            for key in oldFiles.keys { files[key] = nil }
         }
-        for (key, file) in files {
+        // Copies of a transcript share record IDs, so each ID counts once.
+        var messages: [String: (usage: DailyMessageUsage, archived: Bool)] = [:]
+        for file in files.values {
             for (day, tokens) in file.days where tokens > 0 {
                 days[day] = sum(days[day, default: 0], tokens)
                 hasArchivedHistory = hasArchivedHistory || file.isArchived
             }
-            // A deleted transcript can share Claude message IDs with a live copy.
-            guard !filesWithFreshMessages.contains(key), let savedMessages = file.messages else { continue }
-            for (id, usage) in savedMessages where usage.tokens > 0 {
-                if let old = messages[id] {
-                    let existing = (old.usage.day, old.usage.tokens)
-                    let candidate = (usage.day, usage.tokens)
-                    if existing > candidate || (existing == candidate && !old.archived) { continue }
+            for (id, usage) in file.messages ?? [:] where usage.tokens > 0 {
+                if let old = messages[id], !usage.isNewer(than: old.usage) {
+                    if usage == old.usage, old.archived, !file.isArchived { messages[id] = (usage, false) }
+                    continue
                 }
                 messages[id] = (usage, file.isArchived)
             }
@@ -287,88 +379,92 @@ actor LocalTokenUsageReader {
             days[usage.day] = sum(days[usage.day, default: 0], usage.tokens)
             hasArchivedHistory = hasArchivedHistory || archived
         }
-        return (days, hasArchivedHistory)
+        return Totals(days: days, hasArchivedHistory: hasArchivedHistory)
     }
 
-    private func discoverFiles(_ provider: QuotaProvider, partial: inout Bool) throws -> DiscoveryResult {
+    /// Antigravity writes each record to two transcripts and to the parts of
+    /// both. Version 1 ledgers kept a daily total for each of these files but
+    /// not which conversation it belonged to. Both transcripts have the same
+    /// totals, so equal totals are one conversation, and the parts are left out.
+    private static func totalsWithoutCopies(_ files: [TrackedFile]) -> [String: Int64] {
+        struct Usage: Hashable {
+            let rootID: String
+            let days: [String: Int64]
+        }
+        let copiesPerConversation = 4
+        let groups = Dictionary(grouping: files) { Usage(rootID: $0.rootID, days: $0.days) }
+        var totals: [String: Int64] = [:]
+        var unmatched: [String: Int64] = [:]
+        var expectedParts: [String: Int64] = [:]
+        for (usage, copies) in groups {
+            for (day, tokens) in usage.days where tokens > 0 {
+                guard copies.count > 1 else {
+                    unmatched[day] = sum(unmatched[day, default: 0], tokens)
+                    continue
+                }
+                let conversations = (copies.count + copiesPerConversation - 1) / copiesPerConversation
+                for _ in 0..<conversations { totals[day] = sum(totals[day, default: 0], tokens) }
+                for _ in 0..<max(0, copiesPerConversation - copies.count) {
+                    expectedParts[day] = sum(expectedParts[day, default: 0], tokens)
+                }
+            }
+        }
+        // Anything beyond the expected parts is usage of its own.
+        for (day, tokens) in unmatched where tokens > expectedParts[day, default: 0] {
+            totals[day] = sum(totals[day, default: 0], tokens - expectedParts[day, default: 0])
+        }
+        return totals
+    }
+
+    private static func conversation(of relativePath: String) -> String {
+        let folders = relativePath.split(separator: "/").dropLast()
+        let end = folders.firstIndex { antigravityLogFolders.contains(String($0)) } ?? folders.endIndex
+        return folders[..<end].joined(separator: "/")
+    }
+
+    private func discoverFiles(
+        _ provider: QuotaProvider, partial: inout Bool
+    ) throws -> (files: [DiscoveredFile], healthyRoots: Set<String>) {
         let roots: [(id: String, url: URL)]
-        switch provider {
-        case .claudeCode:
+        let finder: SessionLogFinder
+        if provider == .claudeCode {
             let root = (claudeDirectory ?? home.appendingPathComponent(".claude")).appendingPathComponent("projects")
             roots = [("claude:" + Self.digest(root.standardizedFileURL.path), root)]
-        case .antigravity:
+            finder = SessionLogFinder(extensions: ["jsonl"], folders: [], skipsHiddenItems: true)
+        } else {
             roots = [
                 ("antigravity", home.appendingPathComponent(".gemini/antigravity")),
                 ("antigravity-cli", home.appendingPathComponent(".gemini/antigravity-cli")),
                 ("antigravity-ide", home.appendingPathComponent(".antigravity-ide"))
             ]
-        default:
-            return DiscoveryResult(files: [], healthyRoots: [])
+            // Antigravity stores its request logs below hidden directories.
+            finder = SessionLogFinder(
+                extensions: ["jsonl", "json"], folders: Self.antigravityLogFolders, skipsHiddenItems: false)
         }
 
-        let manager = FileManager.default
         var files: [DiscoveredFile] = []
         var healthyRoots: Set<String> = []
         for (rootID, root) in roots {
-            guard manager.fileExists(atPath: root.path) else { continue }
+            guard FileManager.default.fileExists(atPath: root.path) else { continue }
             // Do not follow redirected session trees into unrelated directories.
             guard root.standardizedFileURL.path == root.resolvingSymlinksInPath().path else {
                 partial = true
                 continue
             }
-            var traversalFailed = false
-            // Antigravity stores its request logs below hidden directories.
-            let options: FileManager.DirectoryEnumerationOptions =
-                provider == .antigravity ? [.skipsPackageDescendants] : [.skipsHiddenFiles, .skipsPackageDescendants]
-            guard
-                let enumerator = manager.enumerator(
-                    at: root, includingPropertiesForKeys: Array(Self.metadataKeys),
-                    options: options,
-                    errorHandler: { _, _ in
-                        traversalFailed = true
-                        return true
-                    })
-            else {
+            do {
+                let found = try finder.find(in: root.path)
+                for log in found.files {
+                    let key = Self.digest("\(provider.rawValue)|\(rootID)|\(log.relativePath)")
+                    files.append(DiscoveredFile(log: log, rootID: rootID, key: key))
+                }
+                if found.isComplete { healthyRoots.insert(rootID) } else { partial = true }
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
                 partial = true
-                continue
             }
-            let rootComponentsCount = root.standardizedFileURL.pathComponents.count
-            for case let file as URL in enumerator {
-                try Task.checkCancellation()
-                guard let metadata = try? file.resourceValues(forKeys: Self.metadataKeys) else {
-                    traversalFailed = true
-                    enumerator.skipDescendants()
-                    continue
-                }
-                if metadata.isSymbolicLink == true {
-                    enumerator.skipDescendants()
-                    continue
-                }
-                guard metadata.isRegularFile == true else { continue }
-                let ext = file.pathExtension.lowercased()
-                let include: Bool
-                if provider == .claudeCode {
-                    include = ext == "jsonl"
-                } else if ext == "jsonl" || ext == "json" {
-                    let folders = file.deletingLastPathComponent().pathComponents.dropFirst(root.pathComponents.count)
-                    include = folders.contains(where: { ["logs", "sessions", "chats"].contains($0) })
-                } else {
-                    include = false
-                }
-                if include {
-                    let relativePath = file.standardizedFileURL.pathComponents
-                        .dropFirst(rootComponentsCount)
-                        .joined(separator: "/")
-                    let key = Self.digest("\(provider.rawValue)|\(rootID)|\(relativePath)")
-                    files.append(DiscoveredFile(url: file, rootID: rootID, key: key))
-                }
-            }
-            if !traversalFailed {
-                healthyRoots.insert(rootID)
-            }
-            partial = partial || traversalFailed
         }
-        return DiscoveryResult(files: files, healthyRoots: healthyRoots)
+        return (files, healthyRoots)
     }
 
     private static func millis(_ date: Date) -> Int64 {
@@ -379,105 +475,195 @@ actor LocalTokenUsageReader {
         Data(SHA256.hash(data: Data(text.utf8))).base64EncodedString()
     }
 
-    private func readFile(
-        _ file: URL, provider: QuotaProvider, stamp: FileStamp, dates: UsageDates
-    ) throws -> FileUsage {
-        var usage = FileUsage(stamp: stamp)
-        let handle = try FileHandle(forReadingFrom: file)
-        defer { try? handle.close() }
+    private static func parse(
+        _ log: SessionLogFinder.File, stamp: FileStamp, context: LogContext, continuing saved: TrackedFile?
+    ) throws -> ParsedLog {
+        let descriptor = open(log.path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
+        guard descriptor >= 0 else { throw CocoaError(.fileReadUnknown) }
+        defer { close(descriptor) }
 
-        func consume(_ data: Data) {
-            // Many transcript rows contain only prompts or tool output.
-            guard
-                Self.usageMarkers.contains(where: { data.range(of: $0) != nil }),
-                let json = try? JSONSerialization.jsonObject(with: data)
-            else { return }
-            collect(json, provider: provider, dates: dates, usage: &usage)
-        }
-
-        if file.pathExtension.lowercased() == "json" {
-            if stamp.size > Self.recordLimit {
-                usage.isPartial = true
-            } else {
-                consume(try handle.read(upToCount: stamp.size) ?? Data())
+        var parsed = ParsedLog()
+        if log.path.lowercased().hasSuffix(".json") {
+            guard stamp.size <= recordLimit else {
+                parsed.skippedRecords = true
+                return parsed
             }
-            return usage
+            let data = bytes(descriptor, from: 0, count: stamp.size)
+            data.withUnsafeBytes { _ = consume($0, context: context, into: &parsed) }
+            parsed.isIncomplete = data.count < stamp.size
+            return parsed
         }
 
-        // Bound each line, and read up to the size seen at discovery even if
-        // the agent is still appending to the transcript.
-        var remainder = stamp.size
+        var position = 0
+        // A log that did not grow but has a new date was edited in place.
+        if let saved, let savedSize = saved.stamp?.size, stamp.size > savedSize, let resume = saved.resume,
+            resume.offset <= savedSize, fingerprint(descriptor, before: resume.offset) == resume.fingerprint
+        {
+            position = resume.offset
+            parsed.days = saved.days
+            parsed.messages = saved.messages ?? [:]
+            parsed.skippedRecords = saved.skippedRecords == true
+        }
+
+        // Read up to the size seen at discovery even if the agent is still
+        // appending, and bound each line.
+        let buffer = UnsafeMutableRawBufferPointer.allocate(byteCount: chunkSize, alignment: 16)
+        defer { buffer.deallocate() }
+        guard let base = buffer.baseAddress else { return parsed }
+        var lineStart = position
         var pending = Data()
         var droppingLine = false
-        while remainder > 0 {
+        while position < stamp.size {
             try Task.checkCancellation()
-            guard let chunk = try handle.read(upToCount: min(remainder, 256 * 1024)), !chunk.isEmpty else { break }
-            remainder -= chunk.count
-            let fragments = chunk.split(separator: 0x0A, omittingEmptySubsequences: false)
-            for (index, fragment) in fragments.enumerated() {
-                if !droppingLine && pending.count + fragment.count <= Self.recordLimit {
-                    pending.append(fragment)
+            let count = pread(descriptor, base, min(chunkSize, stamp.size - position), off_t(position))
+            if count < 0, errno == EINTR { continue }
+            guard count > 0 else { break }
+            var start = 0
+            while start < count, let newline = memchr(base + start, 0x0A, count - start) {
+                let length = UnsafeRawPointer(newline) - UnsafeRawPointer(base + start)
+                let fragment = UnsafeRawBufferPointer(start: base + start, count: length)
+                if droppingLine {
+                    droppingLine = false
+                } else if pending.count + length > recordLimit {
+                    parsed.skippedRecords = true
+                } else if pending.isEmpty {
+                    _ = consume(fragment, context: context, into: &parsed)
                 } else {
+                    pending.append(contentsOf: fragment)
+                    pending.withUnsafeBytes { _ = consume($0, context: context, into: &parsed) }
+                }
+                pending.removeAll(keepingCapacity: true)
+                start += length + 1
+                lineStart = position + start
+            }
+            if start < count, !droppingLine {
+                if pending.count + count - start > recordLimit {
                     pending.removeAll(keepingCapacity: false)
                     droppingLine = true
-                    usage.isPartial = true
-                }
-                if index != fragments.count - 1 {
-                    if !droppingLine { consume(pending) }
-                    pending.removeAll(keepingCapacity: true)
-                    droppingLine = false
+                    parsed.skippedRecords = true
+                } else {
+                    pending.append(contentsOf: UnsafeRawBufferPointer(start: base + start, count: count - start))
                 }
             }
+            position += count
         }
-        if !droppingLine && !pending.isEmpty { consume(pending) }
-        if remainder > 0 { usage.isPartial = true }
-        return usage
+        parsed.isIncomplete = position < stamp.size
+        // The last line may still be written. Count it if it is complete, and
+        // otherwise start with it next time.
+        if !pending.isEmpty,
+            pending.withUnsafeBytes({ consume($0, context: context, into: &parsed) })
+        {
+            lineStart = position
+        }
+        if !parsed.isIncomplete, lineStart >= resumeThreshold {
+            parsed.resume = fingerprint(descriptor, before: lineStart).map {
+                ResumePoint(offset: lineStart, fingerprint: $0)
+            }
+        }
+        return parsed
     }
 
-    private static let usageMarkers = [
+    private static func bytes(_ descriptor: Int32, from offset: Int, count: Int) -> Data {
+        var data = Data(count: count)
+        var filled = 0
+        data.withUnsafeMutableBytes { buffer in
+            while filled < count, let base = buffer.baseAddress {
+                let read = pread(descriptor, base + filled, count - filled, off_t(offset + filled))
+                if read < 0, errno == EINTR { continue }
+                guard read > 0 else { break }
+                filled += read
+            }
+        }
+        return filled == count ? data : data.prefix(filled)
+    }
+
+    /// Covers the start of the log and the text right before the offset.
+    private static func fingerprint(_ descriptor: Int32, before offset: Int) -> UInt64? {
+        let length = min(fingerprintLength, offset)
+        let head = bytes(descriptor, from: 0, count: length)
+        let tail = bytes(descriptor, from: offset - length, count: length)
+        guard head.count == length, tail.count == length else { return nil }
+        return SHA256.hash(data: head + tail).prefix(8).reduce(UInt64(0)) { $0 << 8 | UInt64($1) }
+    }
+
+    private static let claudeMarkers = [marker("usage")]
+    private static let antigravityMarkers = [
         "usage", "tokens", "usageMetadata",
         "total_tokens", "totalTokens", "totalTokenCount", "prompt_tokens", "promptTokenCount",
         "input_tokens", "output_tokens", "inputTokens", "outputTokens"
-    ].map { Data(("\"" + $0 + "\"").utf8) }
+    ].map(marker)
 
-    private func collect(
-        _ value: Any, provider: QuotaProvider, dates: UsageDates, usage: inout FileUsage
+    private static func marker(_ name: String) -> [UInt8] { Array("\"\(name)\"".utf8) }
+
+    /// Returns whether the line was a complete record that may have usage.
+    private static func consume(
+        _ line: UnsafeRawBufferPointer, context: LogContext, into parsed: inout ParsedLog
+    ) -> Bool {
+        guard let start = line.baseAddress, !line.isEmpty else { return false }
+        // Most transcript rows contain only prompts or tool output.
+        let markers = context.provider == .claudeCode ? claudeMarkers : antigravityMarkers
+        guard markers.contains(where: { memmem(start, line.count, $0, $0.count) != nil }) else { return false }
+        // Foundation's temporary objects would otherwise stay until the whole
+        // log is read, which is gigabytes for a long session.
+        return autoreleasepool {
+            let data = Data(
+                bytesNoCopy: UnsafeMutableRawPointer(mutating: start), count: line.count, deallocator: .none)
+            guard let json = try? JSONSerialization.jsonObject(with: data) else { return false }
+            collect(json, context: context, into: &parsed)
+            return true
+        }
+    }
+
+    private static func collect(
+        _ value: Any, context: LogContext, into parsed: inout ParsedLog
     ) {
         if let records = value as? [Any] {
-            for record in records { collect(record, provider: provider, dates: dates, usage: &usage) }
+            for record in records { collect(record, context: context, into: &parsed) }
             return
         }
         guard let record = value as? [String: Any] else { return }
         if let records = record["messages"] as? [Any] {
-            collect(records, provider: provider, dates: dates, usage: &usage)
+            collect(records, context: context, into: &parsed)
             return
         }
         let message = record["message"] as? [String: Any]
         let payload =
-            provider == .claudeCode
+            context.provider == .claudeCode
             ? (message ?? record)
             : (message ?? record["data"] as? [String: Any] ?? record["payload"] as? [String: Any] ?? record)
         let counters: [String: Any]
         if let nested = payload["usage"] as? [String: Any] {
             counters = nested
-        } else if provider == .antigravity {
+        } else if context.provider == .antigravity {
             counters = payload["tokens"] as? [String: Any] ?? payload["usageMetadata"] as? [String: Any] ?? payload
         } else {
             return
         }
-        let tokens = Self.total(counters)
+        let tokens = total(counters)
         guard tokens > 0 else { return }
-        guard let date = dates.timestamp(record) ?? dates.timestamp(payload) else {
-            usage.isPartial = true
+        guard let date = context.dates.timestamp(record) ?? context.dates.timestamp(payload) else {
+            parsed.skippedRecords = true
             return
         }
-        if provider == .claudeCode, let id = payload["id"] as? String, !id.isEmpty {
+        let day = context.dates.day.string(from: date)
+        if let id = recordID(record: record, payload: payload, date: date, context: context) {
             // Claude writes cumulative usage for successive updates to one message.
-            usage.messages[Self.digest(id)] = Sample(date: date, tokens: tokens)
+            parsed.messages[id] = DailyMessageUsage(day: day, tokens: tokens)
         } else {
-            let day = dates.day.string(from: date)
-            usage.days[day] = Self.sum(usage.days[day, default: 0], tokens)
+            parsed.days[day] = sum(parsed.days[day, default: 0], tokens)
         }
+    }
+
+    private static func recordID(
+        record: [String: Any], payload: [String: Any], date: Date, context: LogContext
+    ) -> String? {
+        if context.provider == .claudeCode {
+            guard let id = payload["id"] as? String, !id.isEmpty else { return nil }
+            return digest(id)
+        }
+        guard let step = (record["step_index"] ?? payload["step_index"]) as? NSNumber else { return nil }
+        // Copies are in the same conversation, so a short digest is enough.
+        return String(digest("\(context.conversation)|\(step)|\(millis(date))").prefix(16))
     }
 
     private static func total(_ counters: [String: Any]) -> Int64 {

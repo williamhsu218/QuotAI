@@ -243,6 +243,187 @@ struct LocalTokenUsageReaderTests {
         #expect(try String(contentsOf: ledgerURL, encoding: .utf8) == "unrecognized ledger")
     }
 
+    @Test("A long Claude log continues from the previous read, also after a restart")
+    func continuesLongLog() async throws {
+        let home = try temporaryHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let ledgerURL = home.appendingPathComponent("Support/token-activity-v1.json")
+        let transcript = home.appendingPathComponent(".claude/projects/project/chat.jsonl")
+        let first = claudeRecord("msg_first", tokens: 100)
+        let middle = claudeRecord("msg_middle", tokens: 20)
+        let filler = #"{"type":"user","text":""# + String(repeating: "x", count: 200_000) + #""}"#
+        try write([first, filler, middle, filler, ""].joined(separator: "\n"), to: transcript)
+
+        let reader = LocalTokenUsageReader(home: home, claudeConfigDirectory: nil, ledgerURL: ledgerURL)
+        #expect(
+            try await reader.read(.claudeCode, now: now, calendar: calendar).activity?.summary?.lifetimeTokens == 120)
+
+        // The changed record proves that the part already counted is not read again.
+        try write(
+            [first, filler, claudeRecord("msg_middle", tokens: 90), filler, claudeRecord("msg_new", tokens: 7)]
+                .joined(separator: "\n"), to: transcript)
+        #expect(
+            try await reader.read(.claudeCode, now: now, calendar: calendar).activity?.summary?.lifetimeTokens == 127)
+        let restarted = LocalTokenUsageReader(home: home, claudeConfigDirectory: nil, ledgerURL: ledgerURL)
+        #expect(
+            try await restarted.read(.claudeCode, now: now, calendar: calendar).activity?.summary?.lifetimeTokens == 127
+        )
+
+        // A log with another beginning is a different log and is read in full.
+        try write(
+            [claudeRecord("msg_other", tokens: 300), filler, middle, filler, first, first].joined(separator: "\n"),
+            to: transcript)
+        #expect(
+            try await restarted.read(.claudeCode, now: now, calendar: calendar).activity?.summary?.lifetimeTokens == 420
+        )
+
+        // A shorter log is read in full as well.
+        try write(first, to: transcript)
+        #expect(
+            try await restarted.read(.claudeCode, now: now, calendar: calendar).activity?.summary?.lifetimeTokens == 100
+        )
+    }
+
+    @Test("A last line that is still being written is counted once it is complete")
+    func countsUnfinishedLineOnce() async throws {
+        let home = try temporaryHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let transcript = home.appendingPathComponent(".claude/projects/project/chat.jsonl")
+        let filler = #"{"type":"user","text":""# + String(repeating: "x", count: 300_000) + #""}"#
+        // Records without a message ID are added up, so a second read of one would show.
+        let record = #"{"timestamp":"2024-03-09T17:12:00Z","message":{"usage":{"output_tokens":5}}}"#
+        let reader = LocalTokenUsageReader(home: home, claudeConfigDirectory: nil)
+        func lifetime() async throws -> Int64? {
+            try await reader.read(.claudeCode, now: now, calendar: calendar).activity?.summary?.lifetimeTokens
+        }
+
+        try write([filler, record, String(record.dropLast(9))].joined(separator: "\n"), to: transcript)
+        #expect(try await lifetime() == 5)
+        try write([filler, record, record].joined(separator: "\n"), to: transcript)
+        #expect(try await lifetime() == 10)
+        try write([filler, record, record, record, ""].joined(separator: "\n"), to: transcript)
+        #expect(try await lifetime() == 15)
+        #expect(try await lifetime() == 15)
+    }
+
+    @Test("A record that cannot be counted does not stop later totals")
+    func updatesLogWithSkippedRecord() async throws {
+        let home = try temporaryHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let ledgerURL = home.appendingPathComponent("Support/token-activity-v1.json")
+        let transcript = home.appendingPathComponent(".claude/projects/project/chat.jsonl")
+        let undated = #"{"message":{"id":"msg_undated","usage":{"output_tokens":5}}}"#
+        try write([undated, claudeRecord("msg_1", tokens: 10)].joined(separator: "\n"), to: transcript)
+        let reader = LocalTokenUsageReader(home: home, claudeConfigDirectory: nil, ledgerURL: ledgerURL)
+        let first = try await reader.read(.claudeCode, now: now, calendar: calendar)
+        #expect(first.isPartial && first.activity?.summary?.lifetimeTokens == 10)
+
+        try write(
+            [undated, claudeRecord("msg_1", tokens: 10), claudeRecord("msg_2", tokens: 30)].joined(separator: "\n"),
+            to: transcript)
+        let second = try await reader.read(.claudeCode, now: now, calendar: calendar)
+        #expect(second.isPartial && second.activity?.summary?.lifetimeTokens == 40)
+        let restarted = LocalTokenUsageReader(home: home, claudeConfigDirectory: nil, ledgerURL: ledgerURL)
+        #expect(try await restarted.read(.claudeCode, now: now, calendar: calendar) == second)
+    }
+
+    @Test("Antigravity copies of one record count once, and links do not hide the logs beside them")
+    func antigravityCountsCopiesOnce() async throws {
+        let home = try temporaryHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let brain = home.appendingPathComponent(".gemini/antigravity-cli/brain")
+        func record(_ step: Int, tokens: Int) -> String {
+            #"{"step_index":\#(step),"created_at":"2024-03-09T17:0\#(step):00Z","input_tokens":\#(tokens)}"#
+        }
+        for (name, scale) in [("conv-a", 1), ("conv-b", 1), ("conv-c", 10)] {
+            let logs = brain.appendingPathComponent("\(name)/.system_generated/logs")
+            let records = [record(1, tokens: 100 * scale), record(2, tokens: 20 * scale)]
+            try write(records.joined(separator: "\n"), to: logs.appendingPathComponent("transcript.jsonl"))
+            try write(records.joined(separator: "\n"), to: logs.appendingPathComponent("transcript_full.jsonl"))
+            for (index, text) in records.enumerated() {
+                for copy in ["transcript", "transcript_full"] {
+                    try write(text, to: logs.appendingPathComponent("chunks/\(copy)/\(index).jsonl"))
+                }
+            }
+        }
+        for folder in ["", "conv-a", "conv-b"] {
+            try FileManager.default.createSymbolicLink(
+                at: brain.appendingPathComponent(folder).appendingPathComponent("0-link"), withDestinationURL: home)
+        }
+
+        let reader = LocalTokenUsageReader(home: home, claudeConfigDirectory: nil)
+        let result = try await reader.read(.antigravity, now: now, calendar: calendar)
+        // Equal conversations are still separate conversations.
+        #expect(!result.isPartial && result.activity?.summary?.lifetimeTokens == 1_440)
+    }
+
+    @Test("A version 1 ledger keeps archived usage and stops adding up its copies")
+    func upgradesVersionOneLedger() async throws {
+        let home = try temporaryHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let ledgerURL = home.appendingPathComponent("Support/token-activity-v1.json")
+        func entry(_ tokens: Int, archived: Bool = true) -> String {
+            #"{"rootID":"antigravity","timeZoneIdentifier":"GMT+0800","days":{"2024-03-09":\#(tokens)},"isArchived":\#(archived)}"#
+        }
+        // Two transcripts and the parts of both, a one-part conversation, and
+        // an unrelated log that has no copies.
+        let entries = [120, 120, 100, 20, 120 - 7, 7, 60, 60, 60, 60, 1_000]
+            .enumerated().map { #""key-\#($0.offset)":\#(entry($0.element))"# }
+        try write(
+            #"{"version":1,"providers":{"antigravity":{\#(entries.joined(separator: ","))}}}"#, to: ledgerURL)
+        try FileManager.default.createDirectory(
+            at: home.appendingPathComponent(".gemini/antigravity"), withIntermediateDirectories: true)
+
+        let reader = LocalTokenUsageReader(home: home, claudeConfigDirectory: nil, ledgerURL: ledgerURL)
+        let result = try await reader.read(.antigravity, now: now, calendar: calendar)
+        #expect(result.hasArchivedHistory && !result.isPartial)
+        #expect(result.activity?.summary?.lifetimeTokens == 1_180)
+
+        // The earlier file stays available for the previous release until the history is cleared.
+        try write(claudeRecord("msg_new", tokens: 5), to: home.appendingPathComponent(".claude/projects/p/new.jsonl"))
+        #expect(
+            try await reader.read(.claudeCode, now: now, calendar: calendar).activity?.summary?.lifetimeTokens == 5)
+        let previous = ledgerURL.appendingPathExtension("previous")
+        #expect(try String(contentsOf: previous, encoding: .utf8).contains(#""version":1"#))
+        #expect(try String(contentsOf: ledgerURL, encoding: .utf8).contains(#""version":2"#))
+        try await reader.clearHistory()
+        #expect(!FileManager.default.fileExists(atPath: previous.path))
+        #expect(!FileManager.default.fileExists(atPath: ledgerURL.path))
+    }
+
+    @Test("The log finder skips hidden items and packages, and reports unreadable folders")
+    func findsLogs() throws {
+        let home = try temporaryHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        for path in [
+            "a.jsonl", "A.JSONL", "b.json", "notes.txt", ".hidden.jsonl", "deep/er/c.jsonl", ".private/d.jsonl",
+            "Tool.app/e.jsonl", "v1.2/f.jsonl"
+        ] { try write("{}", to: home.appendingPathComponent("logs/\(path)")) }
+        let root = home.appendingPathComponent("logs").path
+        let visible = try SessionLogFinder(extensions: ["jsonl"], folders: [], skipsHiddenItems: true).find(in: root)
+        #expect(visible.isComplete)
+        #expect(
+            Set(visible.files.map { $0.relativePath.lowercased() })
+                == ["a.jsonl", "deep/er/c.jsonl", "v1.2/f.jsonl"])
+        #expect(visible.files.allSatisfy { $0.size == 2 && $0.path == "\(root)/\($0.relativePath)" })
+        let selected = try SessionLogFinder(extensions: ["jsonl", "json"], folders: ["er"], skipsHiddenItems: false)
+            .find(in: root)
+        #expect(selected.files.map(\.relativePath) == ["deep/er/c.jsonl"])
+
+        let locked = home.appendingPathComponent("logs/deep").path
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: locked)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: locked) }
+        #expect(
+            try !SessionLogFinder(extensions: ["jsonl"], folders: [], skipsHiddenItems: true).find(in: root).isComplete)
+    }
+
+    private func claudeRecord(_ id: String, tokens: Int) -> String {
+        // Records of the same width keep the log the same length.
+        let text =
+            #"{"timestamp":"2024-03-09T17:12:00.000Z","message":{"id":"\#(id)","usage":{"output_tokens":\#(tokens)}}}"#
+        return text + String(repeating: " ", count: max(0, 140 - text.count))
+    }
+
     private func temporaryHome() throws -> URL {
         let url = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
