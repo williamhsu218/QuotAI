@@ -82,9 +82,12 @@ struct MenuBarPanelView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            // The times on screen are relative, so they need a new pass each minute.
-            TimelineView(.animation(minimumInterval: 60, paused: !panelVisible)) { _ in
-                providerList(now: Date())
+            // Keep relative labels current and remove expired numbers at their
+            // actual deadline, even when the provider is set to manual refresh.
+            TimelineView(.explicit(displayDeadlines)) { _ in
+                TimelineView(.animation(minimumInterval: 60, paused: !panelVisible)) { _ in
+                    providerList(now: Date())
+                }
             }
 
             if let tokenActivity {
@@ -130,6 +133,15 @@ struct MenuBarPanelView: View {
 
     // MARK: Providers
 
+    private var displayDeadlines: [Date] {
+        guard panelVisible else { return [] }
+        let now = Date()
+        let resets = registry.displaySnapshots(at: now)
+            .flatMap(\.groups).flatMap(\.quotas).compactMap(\.resetsAt)
+        let credits = store.snapshot?.resetCredits.compactMap(\.expiresAt) ?? []
+        return [now] + Set(resets + credits).filter { $0 > now }.sorted()
+    }
+
     /// Every provider is on screen. The selected one is open, the others take one line.
     private func providerList(now: Date) -> some View {
         let providers = visibleProviders
@@ -160,7 +172,9 @@ struct MenuBarPanelView: View {
     }
 
     private func providerCard(_ provider: QuotaProvider, now: Date) -> some View {
-        VStack(alignment: .leading, spacing: AppTheme.Spacing.medium) {
+        let snapshot = registry.plugin(for: provider)?.displaySnapshot(at: now)
+        let historical = snapshot?.isHistorical == true
+        return VStack(alignment: .leading, spacing: AppTheme.Spacing.medium) {
             HStack(spacing: AppTheme.Spacing.small) {
                 ProviderMark(
                     provider: provider, symbol: registry.plugin(for: provider)?.descriptor.symbol ?? "sparkles",
@@ -169,7 +183,13 @@ struct MenuBarPanelView: View {
                     .font(.system(size: AppTheme.TypeSize.body, weight: .semibold))
                     .foregroundStyle(AppTheme.primaryText)
                 Spacer(minLength: AppTheme.Spacing.small)
-                if let plan = planName(provider) {
+                if historical && provider != .claudeCode {
+                    Label(L10n.text("widget.historical", fallback: "Previous query"), systemImage: "clock")
+                        .font(.system(size: AppTheme.TypeSize.small, weight: .medium))
+                        .foregroundStyle(AppTheme.secondaryText)
+                        .layoutPriority(1)
+                }
+                if let plan = provider == .claudeCode ? claudePlan : snapshot?.planName {
                     Text(plan)
                         .font(.system(size: AppTheme.TypeSize.caption))
                         .foregroundStyle(AppTheme.secondaryText)
@@ -182,7 +202,7 @@ struct MenuBarPanelView: View {
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits([.isHeader, .isSelected])
 
-            cardContent(provider, now: now)
+            cardContent(provider, now: now, historical: historical)
         }
         .padding(AppTheme.Spacing.medium)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -190,22 +210,22 @@ struct MenuBarPanelView: View {
     }
 
     @ViewBuilder
-    private func cardContent(_ provider: QuotaProvider, now: Date) -> some View {
+    private func cardContent(_ provider: QuotaProvider, now: Date, historical: Bool) -> some View {
         switch registry.plugin(for: provider)?.descriptor.viewKind {
         case .codex:
             if let snapshot = store.snapshot {
                 if !snapshot.orderedQuotas.isEmpty {
                     QuotaMeterColumns(
                         meters: snapshot.orderedQuotas.map {
-                            QuotaMeter($0, expiryReference: store.expiryReferenceDate)
-                        }, now: now)
+                            QuotaMeter($0, expiryReference: now)
+                        }, isMuted: historical, now: now)
                 }
-                ResetCreditsView(snapshot: snapshot)
+                ResetCreditsView(snapshot: snapshot, now: now)
             } else {
                 emptyState
             }
         case .antigravity:
-            AntigravityQuotaView(store: antigravityStore, now: now)
+            AntigravityQuotaView(store: antigravityStore, now: now, isMuted: historical)
         case .claudeCode:
             ClaudeCodeQuotaView(store: claudeCodeStore)
         case .standard:
@@ -215,18 +235,13 @@ struct MenuBarPanelView: View {
         }
     }
 
-    private func planName(_ provider: QuotaProvider) -> String? {
-        switch provider {
-        case .codex: store.snapshot?.subscriptionPlan?.displayName
-        case .antigravity: antigravityStore.snapshot?.subscriptionPlan?.displayName
-        case .claudeCode: claudeCodeStore.isConnected ? claudeCodeStore.subscriptionPlan?.displayName : nil
-        default: registry.plugin(for: provider)?.snapshot(at: Date())?.planName
-        }
+    private var claudePlan: String? {
+        claudeCodeStore.isConnected ? claudeCodeStore.subscriptionPlan?.displayName : nil
     }
 
     private func rowState(_ provider: QuotaProvider, now: Date) -> ProviderRowState {
         guard let plugin = registry.plugin(for: provider) else { return ProviderRowState(status: .notQueried) }
-        let snapshot = plugin.snapshot(at: now).map { value in
+        let snapshot = plugin.displaySnapshot(at: now).map { value in
             // The open card only shows the pools it knows, so the row does the same.
             provider == .antigravity
                 ? ProviderQuotaSnapshot(
@@ -235,25 +250,34 @@ struct MenuBarPanelView: View {
                     planName: value.planName, isHistorical: value.isHistorical)
                 : value
         }
-        let group = snapshot?.lowestGroup(at: plugin.store.expiryReferenceDate)
+        let group = snapshot?.lowestGroup(at: now)
         let quotas = group?.quotas ?? []
+        let expired =
+            !quotas.isEmpty && quotas.allSatisfy { $0.isExpired(at: now) }
+            || (provider == .claudeCode
+                && claudeCodeStore.snapshot?.orderedReports.contains { $0.isExpired(at: now) } == true
+                && quotas.isEmpty)
         let status: ProviderRowState.Status
         if plugin.store.isLoading {
-            status = quotas.isEmpty ? .loading : .ready
+            status = quotas.isEmpty || expired ? .loading : .ready
         } else if isAwaitingSignIn(provider) {
             status = .needsSignIn
         } else if case .failed = plugin.store.phase {
             status = .failed
+        } else if expired {
+            status = .reset
+        } else if snapshot != nil, quotas.isEmpty {
+            status = .inactive
         } else {
             status = quotas.isEmpty ? .notQueried : .ready
         }
         let isOneOfMany = (snapshot?.groups.filter { !$0.quotas.isEmpty }.count ?? 0) > 1
         return ProviderRowState(
-            status: status, quotas: quotas,
+            status: status, quotas: expired ? [] : quotas,
             groupTitle: isOneOfMany
                 ? group.map { AntigravityQuotaTab(rawValue: $0.id)?.title ?? $0.name } : nil,
             isHistorical: snapshot?.isHistorical == true || status == .failed || status == .needsSignIn,
-            expiryReference: plugin.store.expiryReferenceDate)
+            expiryReference: now)
     }
 
     private func isAwaitingSignIn(_ provider: QuotaProvider) -> Bool {
@@ -281,10 +305,14 @@ struct MenuBarPanelView: View {
             guard let activity = store.snapshot?.tokenActivity,
                 !activity.dailyUsageBuckets.isEmpty || activity.summary != nil
             else { return nil }
-            return AnyView(TokenActivityView(activity: activity))
+            return AnyView(
+                TokenActivityView(
+                    activity: activity,
+                    isHistorical:
+                        store.isCached || store.snapshot?.hasCurrentTokenUsageData == false))
         case .antigravity, .claudeCode:
             let result = model.localTokenUsage[effectiveQuotaProvider]
-            guard let activity = result?.activity else {
+            guard let result, let activity = result.activity else {
                 return AnyView(
                     VStack(alignment: .leading, spacing: 2) {
                         Text(L10n.text("usage.today_tokens", fallback: "Tokens today"))
@@ -300,16 +328,22 @@ struct MenuBarPanelView: View {
             }
             return AnyView(
                 TokenActivityView(
-                    activity: activity,
-                    source: result?.isPartial == true
-                        ? L10n.text("usage.local_partial", fallback: "Local logs · some records could not be read")
-                        : result?.hasArchivedHistory == true
-                            ? L10n.text("usage.local_source_with_history", fallback: "From local logs & history")
-                            : L10n.text("usage.local_source", fallback: "From local session logs"),
-                    countsMissingTodayAsZero: true))
+                    activity: activity, source: localUsageSource(result),
+                    localUsage: result
+                ).id(effectiveQuotaProvider))
         default:
             return nil
         }
+    }
+
+    private func localUsageSource(_ result: LocalTokenUsageResult) -> String {
+        if result.isPartial { return localUsageStatus(result) }
+        if result.includesEstimates {
+            return L10n.text("usage.local_estimate", fallback: "Includes estimates from older archived logs")
+        }
+        return result.hasArchivedHistory
+            ? L10n.text("usage.local_source_with_history", fallback: "From local logs & history")
+            : L10n.text("usage.local_source", fallback: "From local session logs")
     }
 
     private func localUsageStatus(_ result: LocalTokenUsageResult?) -> String {

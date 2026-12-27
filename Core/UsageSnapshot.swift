@@ -346,6 +346,15 @@ public struct UsageSnapshot: Codable, Equatable, Sendable {
         try container.encode(hasCurrentTokenUsageData, forKey: .hasCurrentTokenUsageData)
     }
 
+    /// The server may return a total with only some expiry dates. Subtract
+    /// known expirations without dropping credits whose dates were omitted.
+    func displayableResetCredits(at now: Date) -> (count: Int, dates: [ResetCredit]) {
+        let dates = resetCredits.filter { ($0.expiresAt ?? .distantFuture) > now }
+            .sorted { ($0.expiresAt ?? .distantFuture) < ($1.expiresAt ?? .distantFuture) }
+        let expired = resetCredits.count - dates.count
+        return (max(availableResetCount, resetCredits.count) - expired, dates)
+    }
+
     public func preservingResetCredits(from previous: UsageSnapshot?) -> UsageSnapshot {
         guard let previous else { return self }
 

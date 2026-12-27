@@ -152,6 +152,11 @@ public struct AntigravityQuotaGroup: Codable, Equatable, Identifiable, Sendable 
         self.isExhausted = isExhausted
     }
 
+    /// A zero from the previous window is no longer an active restriction.
+    public func isExhausted(at now: Date) -> Bool {
+        isExhausted && orderedQuotas.contains { $0.remainingPercent == 0 && !$0.isExpired(at: now) }
+    }
+
     public var localizedDisplayName: String {
         switch id.lowercased() {
         case "gemini":

@@ -15,6 +15,8 @@
 
 "usage.local_source" = "From local session logs";
 "usage.local_partial" = "Local logs · some records could not be read";
+"usage.partial" = "Incomplete data";
+"usage.local_estimate" = "Includes estimates from older archived logs";
 "usage.local_loading" = "Reading local session logs…";
 "usage.local_unavailable" = "Local session logs could not be read completely";
 "usage.local_empty" = "No token counts found in local session logs";
@@ -106,7 +108,8 @@
 "settings.every_hour" = "Every hour";
 "settings.codex_path" = "Program location";
 "settings.version_format" = "Version %@ (%@)";
-"settings.privacy_note" = "Quota is read only through each provider's official command line tool. QuotAI does not read or keep your sign-in details.";
+"settings.privacy_note" = "Quota comes from official CLIs. Local token totals use session logs. QuotAI stores no sign-in details or conversation text.";
+"settings.refresh_includes_manual" = "Refresh All also queries %@ manually.";
 
 "error.parser.missing_response" = "Codex did not return quota data.";
 "error.parser.server_format" = "Codex App Server returned an error: %@";
@@ -166,7 +169,7 @@
 "claude.query.queried_format" = "Queried %@ · local Claude /usage";
 "claude.query.historical_detail" = "Previous query result · refresh to update";
 "claude.query.source_detail" = "Query snapshot; source sampling time and account ID not provided";
-"claude.query.settings_detail" = "When it is on, QuotAI runs Claude's own /usage command. This generates no model response, and QuotAI does not read your credentials or conversations.";
+"claude.query.settings_detail" = "QuotAI uses Claude's /usage command for quota without generating a model response. Token totals come from local session logs.";
 "claude.query.clear" = "Clear";
 "claude.query.refresh_help" = "Query Claude usage once; no model response";
 "claude.query.clock_changed" = "System time changed; refresh usage";
@@ -307,7 +310,8 @@
 "claude.query.saved_result" = "Last result";
 "usage.history_clear_short" = "Clear…";
 "history.empty_recording" = "The first sample is added the next time a provider refreshes.";
-"history.local_only" = "Kept only on this Mac, up to 30 days";
+"history.local_only" = "On this Mac · up to 30 days or 12,000 samples";
+"history.reading" = "Reading local history…";
 "history.group" = "Model group";
 "history.range_empty" = "No samples in this range";
 "history.no_sample" = "No data";

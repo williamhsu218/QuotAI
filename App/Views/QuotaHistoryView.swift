@@ -22,6 +22,9 @@ struct QuotaHistoryView: View {
                     Button(L10n.text("action.retry", fallback: "Retry")) { model.refreshHistory() }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if model.history.isEmpty && model.isReadingHistory {
+                ProgressView(L10n.text("history.reading", fallback: "Reading local history…"))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if model.history.isEmpty {
                 ContentUnavailableView(
                     L10n.text("history.empty", fallback: "No recorded quota yet"),
@@ -62,7 +65,10 @@ struct QuotaHistoryView: View {
         )
         .onAppear { rebuild() }
         .onChange(of: model.history) { rebuild() }
-        .onChange(of: days) { rebuild() }
+        .onChange(of: days) {
+            selectedDate = nil
+            rebuild()
+        }
         .onChange(of: chosenGroups) { rebuild() }
         .task {
             model.refreshHistory()
@@ -111,12 +117,29 @@ struct QuotaHistoryView: View {
     }
 
     private var records: some View {
-        DisclosureGroup(isExpanded: $showsRecords) {
-            HistoryTable(points: content.points).padding(.top, AppTheme.Spacing.small)
-        } label: {
-            Text(L10n.format("history.table_count_format", fallback: "All samples (%d)", content.points.count))
-                .font(.system(size: AppTheme.TypeSize.cardTitle, weight: .medium))
-                .monospacedDigit()
+        VStack(alignment: .leading, spacing: AppTheme.Spacing.small) {
+            Button {
+                showsRecords.toggle()
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: showsRecords ? "chevron.down" : "chevron.right")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(AppTheme.secondaryText)
+                        .frame(width: 12)
+                    Text(L10n.format("history.table_count_format", fallback: "All samples (%d)", content.points.count))
+                        .font(.system(size: AppTheme.TypeSize.cardTitle, weight: .medium))
+                        .monospacedDigit()
+                }
+                .frame(maxWidth: .infinity, minHeight: 26, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("history.records.toggle")
+            .accessibilityValue(
+                showsRecords
+                    ? L10n.text("panel.expanded", fallback: "Expanded")
+                    : L10n.text("panel.collapsed", fallback: "Collapsed"))
+            if showsRecords { HistoryTable(points: content.points) }
         }
     }
 
@@ -127,7 +150,7 @@ struct QuotaHistoryView: View {
                 .controlSize(.small)
                 .onChange(of: recording) { model.preferencesDidChange() }
             Spacer()
-            SettingsNote(L10n.text("history.local_only", fallback: "Kept only on this Mac, up to 30 days"))
+            SettingsNote(L10n.text("history.local_only", fallback: "On this Mac · up to 30 days or 12,000 samples"))
                 .help(
                     L10n.text(
                         "history.detail",
@@ -195,13 +218,13 @@ private struct HistoryContent: Equatable {
             let samples = byProvider[provider] ?? []
             let byGroup = Dictionary(grouping: samples, by: \.groupID)
             // Without a choice, show the group that came closest to running out.
-            func lowest(_ id: String) -> Int {
-                byGroup[id]?.filter { range.contains($0.timestamp) }.map(\.remainingPercent).min() ?? 101
+            let lowest = byGroup.mapValues { points in
+                points.lazy.filter { range.contains($0.timestamp) }.map(\.remainingPercent).min() ?? 101
             }
             let ids = byGroup.keys.sorted()
             guard let title = samples.last?.providerName,
                 let selected = chosenGroups[provider].flatMap({ ids.contains($0) ? $0 : nil })
-                    ?? ids.min(by: { lowest($0) < lowest($1) })
+                    ?? ids.min(by: { lowest[$0, default: 101] < lowest[$1, default: 101] })
             else { return nil }
             return Provider(
                 id: provider, title: title,
@@ -241,11 +264,13 @@ private struct HistoryProviderSection: View {
                     .fixedSize()
                 }
                 Spacer()
-                Text(selectionText ?? summary.text)
+                let selected = selectionText
+                let status = summary
+                Text(selected ?? status.text)
                     .font(.system(size: AppTheme.TypeSize.caption))
                     .monospacedDigit()
                     .foregroundStyle(
-                        selectionText == nil && summary.isAlert ? AppTheme.quotaCritical.text : AppTheme.secondaryText)
+                        selected == nil && status.isAlert ? AppTheme.quotaCritical.text : AppTheme.secondaryText)
             }
             .lineLimit(1)
             .frame(height: 20)
@@ -304,26 +329,12 @@ private struct HistoryProviderSection: View {
             }
         }
         .chartLegend(.hidden)
-        .chartXSelection(value: selection)
+        .chartXSelection(value: $selectedDate)
         .frame(height: 128)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(
             [content.title, L10n.text("history.chart", fallback: "Remaining quota over time"), summary.text]
                 .joined(separator: ", "))
-    }
-
-    /// Snaps to slots, so the charts are only redrawn when the value can change.
-    private var selection: Binding<Date?> {
-        Binding(
-            get: { selectedDate },
-            set: { date in
-                let length = range.upperBound.timeIntervalSince(range.lowerBound) / 336
-                let snapped = date.map { date in
-                    let slot = (date.timeIntervalSince(range.lowerBound) / length).rounded(.down)
-                    return range.lowerBound.addingTimeInterval(min(max(0, slot), 335) * length)
-                }
-                if snapped != selectedDate { selectedDate = snapped }
-            })
     }
 
     private var selectionText: String? {

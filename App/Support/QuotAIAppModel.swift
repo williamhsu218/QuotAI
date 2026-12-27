@@ -23,6 +23,7 @@ final class QuotAIAppModel {
     let previewMode: Bool
     /// Loaded only while the history window is open.
     private(set) var history: [QuotaHistoryPoint] = []
+    private(set) var isReadingHistory = false
     private(set) var historyError: String?
     private(set) var localTokenUsage: [QuotaProvider: LocalTokenUsageResult] = [:]
     private(set) var hasLocalTokenHistory = false
@@ -213,6 +214,8 @@ final class QuotAIAppModel {
             await previous?.value
             guard let self else { return }
             do {
+                self.isReadingHistory = true
+                defer { self.isReadingHistory = false }
                 self.history = try await self.ledger.load()
                 self.historyError = nil
             } catch {
@@ -228,6 +231,7 @@ final class QuotAIAppModel {
             await previous?.value
             guard let self, !self.historyWindow.isOpen else { return }
             self.history = []
+            await self.ledger.release()
         }
     }
 
@@ -284,7 +288,7 @@ final class QuotAIAppModel {
                 await previous?.value
                 guard let self else { return }
                 do {
-                    try await self.ledger.record(snapshots)
+                    guard try await self.ledger.record(snapshots) else { return }
                     if self.historyWindow.isOpen { self.history = try await self.ledger.load() }
                     if self.historyError != nil { self.historyError = nil }
                 } catch {

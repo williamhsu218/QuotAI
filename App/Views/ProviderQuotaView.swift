@@ -6,7 +6,7 @@ struct ProviderQuotaView: View {
     var now = Date()
 
     var body: some View {
-        if let snapshot = plugin.snapshot(at: now) {
+        if let snapshot = plugin.displaySnapshot(at: now) {
             VStack(alignment: .leading, spacing: AppTheme.Spacing.medium) {
                 ForEach(snapshot.groups) { group in
                     VStack(alignment: .leading, spacing: AppTheme.Spacing.small) {

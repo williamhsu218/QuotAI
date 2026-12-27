@@ -4,11 +4,40 @@ import SwiftUI
 struct TokenActivityView: View {
     let activity: TokenActivity
     var source: String?
-    /// Whether a missing entry for today means that nothing was used.
-    var countsMissingTodayAsZero = false
+    var localUsage: LocalTokenUsageResult?
+    var isHistorical = false
+    @AppStorage(DefaultsKey.tokenActivityExpanded) private var isExpanded = false
+    @Environment(\.quotaPanelVisible) private var panelVisible
+    @State private var today = Calendar.current.startOfDay(for: Date())
+
+    var body: some View {
+        TokenActivityContent(
+            activity: activity, source: source, localUsage: localUsage,
+            isHistorical: isHistorical, isExpanded: isExpanded, today: today
+        ) { isExpanded.toggle() }
+        .id(today)
+        // A quiet session may have the same totals on both sides of midnight.
+        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in updateDay() }
+        .onReceive(NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange)) { _ in updateDay() }
+        .onChange(of: panelVisible) { if panelVisible { updateDay() } }
+    }
+
+    private func updateDay() {
+        let start = Calendar.current.startOfDay(for: Date())
+        if today != start { today = start }
+    }
+}
+
+private struct TokenActivityContent: View {
+    let activity: TokenActivity
+    let source: String?
+    let localUsage: LocalTokenUsageResult?
+    let isHistorical: Bool
+    let isExpanded: Bool
+    let toggle: () -> Void
+    private var isPartial: Bool { localUsage?.isPartial == true }
 
     @AppStorage(DefaultsKey.tokenActivityTheme) private var storedTheme = TokenActivityTheme.defaultTheme.rawValue
-    @AppStorage(DefaultsKey.tokenActivityExpanded) private var isExpanded = false
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -23,15 +52,25 @@ struct TokenActivityView: View {
     private let recentDays: [ActivityDay]
     private let maxTokens: Int64
 
-    init(activity: TokenActivity, source: String? = nil, countsMissingTodayAsZero: Bool = false) {
+    init(
+        activity: TokenActivity, source: String?, localUsage: LocalTokenUsageResult?,
+        isHistorical: Bool, isExpanded: Bool, today: Date, toggle: @escaping () -> Void
+    ) {
         self.activity = activity
         self.source = source
-        self.countsMissingTodayAsZero = countsMissingTodayAsZero
-        weeks = activity.activityWeeks(count: Self.weeksCount)
-        recentDays = Array(weeks.flatMap(\.days).filter { !$0.isFuture }.suffix(14))
-        maxTokens = max(
-            1, activity.dailyUsageBuckets.map(\.tokens).max() ?? 0,
-            activity.summary?.peakDailyTokens ?? 0)
+        self.localUsage = localUsage
+        self.isHistorical = isHistorical
+        self.isExpanded = isExpanded
+        self.toggle = toggle
+        // Fourteen days span at most three calendar weeks. Build the full
+        // 18-week heatmap only when the user opens it.
+        weeks = activity.activityWeeks(count: isExpanded ? Self.weeksCount : 3, endingOn: today)
+        recentDays = Array(weeks.suffix(3).flatMap(\.days).filter { !$0.isFuture }.suffix(14))
+        maxTokens =
+            isExpanded
+            ? max(
+                1, activity.dailyUsageBuckets.lazy.map(\.tokens).max() ?? 0,
+                activity.summary?.peakDailyTokens ?? 0) : 1
     }
 
     private var palette: TokenActivityPalette {
@@ -44,7 +83,7 @@ struct TokenActivityView: View {
         VStack(alignment: .leading, spacing: AppTheme.Spacing.compact) {
             Button {
                 hoveredDay = nil
-                isExpanded.toggle()
+                toggle()
             } label: {
                 summaryRow.contentShape(Rectangle())
             }
@@ -53,7 +92,7 @@ struct TokenActivityView: View {
             .accessibilityElement(children: .ignore)
             .accessibilityAddTraits(.isButton)
             .accessibilityLabel(
-                [L10n.text("usage.today_tokens", fallback: "Tokens today"), todayText, note]
+                [L10n.text("usage.today_tokens", fallback: "Tokens today"), todayText, note, source]
                     .compactMap { $0 }.joined(separator: ", ")
             )
             .accessibilityValue(
@@ -61,7 +100,8 @@ struct TokenActivityView: View {
                     ? L10n.text("panel.expanded", fallback: "Expanded")
                     : L10n.text("panel.collapsed", fallback: "Collapsed")
             )
-            .accessibilityAction { isExpanded.toggle() }
+            .accessibilityAction { toggle() }
+            .accessibilityIdentifier("usage.toggle")
 
             if isExpanded {
                 VStack(alignment: .leading, spacing: 5) {
@@ -94,7 +134,7 @@ struct TokenActivityView: View {
                     Text(note)
                         .font(.system(size: AppTheme.TypeSize.small))
                         .monospacedDigit()
-                        .foregroundStyle(AppTheme.secondaryText)
+                        .foregroundStyle(isPartial ? AppTheme.quotaAttention.text : AppTheme.secondaryText)
                 }
             }
             .lineLimit(1)
@@ -115,19 +155,30 @@ struct TokenActivityView: View {
 
     private var todayText: String {
         guard let today = recentDays.last, today.isToday else { return "--" }
-        let isReported = activity.dailyUsageBuckets.contains { $0.startDate == today.dateString }
-        guard isReported || countsMissingTodayAsZero else { return "--" }
-        return Self.compact(today.formattedTokens)
+        return amount(for: today)
+    }
+
+    private func missing(_ day: ActivityDay) -> Bool {
+        guard day.tokens == 0, isPartial || (day.isToday && localUsage == nil) else { return false }
+        return !activity.dailyUsageBuckets.contains { $0.startDate == day.dateString }
+    }
+
+    private func amount(for day: ActivityDay) -> String {
+        missing(day) ? "--" : Self.compact(day.formattedTokens)
     }
 
     private var note: String? {
+        if isPartial { return L10n.text("usage.partial", fallback: "Incomplete data") }
+        if isHistorical { return L10n.text("widget.historical", fallback: "Previous query") }
         let streak = activity.summary?.currentStreakDays.flatMap { $0 > 0 ? $0 : nil }.map {
             L10n.format(
                 $0 == 1 ? "usage.streak_single_format" : "usage.streak_format",
                 fallback: "%d-day streak", $0)
         }
         let lifetime = activity.summary?.formattedLifetimeTokens.map {
-            L10n.format("usage.lifetime_format", fallback: "Total %@", Self.compact($0))
+            L10n.format(
+                "usage.lifetime_format", fallback: "Total %@",
+                (localUsage?.includesEstimates == true ? "≈" : "") + Self.compact($0))
         }
         let parts = [streak, lifetime].compactMap { $0 }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
@@ -154,7 +205,7 @@ struct TokenActivityView: View {
     private var hoveredDayText: some View {
         if let day = hoveredDay {
             VStack(alignment: .trailing, spacing: 2) {
-                Text(Self.compact(day.formattedTokens))
+                Text(amount(for: day))
                     .font(.system(size: AppTheme.TypeSize.caption, weight: .semibold, design: .rounded))
                     .foregroundStyle(AppTheme.primaryText)
                 Text(DisplayDateFormatter.activityDate(day.date))
@@ -203,6 +254,7 @@ struct TokenActivityView: View {
             Color.clear.frame(width: Self.cellSize, height: Self.cellSize)
         } else {
             let isHovered = hoveredDay?.id == day.id
+            let help = helpText(for: day)
             TokenActivitySwatch(
                 level: level(for: day.tokens), palette: palette, cornerRadius: 2.5,
                 emphasized: isHovered || day.isToday
@@ -219,9 +271,9 @@ struct TokenActivityView: View {
                     hoveredDay = nil
                 }
             }
-            .help(helpText(for: day))
+            .help(help)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(helpText(for: day))
+            .accessibilityLabel(help)
         }
     }
 
@@ -236,6 +288,10 @@ struct TokenActivityView: View {
 
     private func helpText(for day: ActivityDay) -> String {
         let today = day.isToday ? " (\(L10n.text("usage.today_tag", fallback: "Today")))" : ""
+        if missing(day) {
+            return DisplayDateFormatter.activityDate(day.date) + today + " · "
+                + L10n.text("history.no_sample", fallback: "No data")
+        }
         let exact = "\(DisplayDateFormatter.exactTokens(day.tokens)) tokens"
         return DisplayDateFormatter.activityDate(day.date) + today + ": " + exact
             + (day.tokens == 0 ? "" : " (\(day.formattedTokens))")

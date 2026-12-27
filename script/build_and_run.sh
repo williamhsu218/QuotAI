@@ -365,7 +365,10 @@ render_preview() {
       fi
       output="$qa_root/implementation-$language-$appearance-$provider-signin.png"
       ;;
-    standard|recent|waiting|stale|single|weekly|inactive|expired|timeout|cache-failure)
+    expired)
+      output="$qa_root/implementation-$language-$appearance-$provider-expired.png"
+      ;;
+    standard|recent|waiting|stale|single|weekly|inactive|timeout|cache-failure)
       if [[ "$scenario" != "standard" && "$provider" != "claude" ]]; then
         echo "report scenarios require Claude" >&2
         exit 2
@@ -390,6 +393,7 @@ render_preview() {
   [[ "$provider" == "claude" ]] && renderer_arguments+=(--claude "--claude-state=${scenario/standard/recent}")
   [[ "$appearance" == "dark" ]] && renderer_arguments+=(--dark)
   [[ "$scenario" == "sparse" ]] && renderer_arguments+=(--sparse)
+  [[ "$provider" == "codex" && "$scenario" == "expired" ]] && renderer_arguments+=(--codex-expired)
   [[ "$scenario" == "expanded" ]] && renderer_arguments+=(--token-expanded)
   renderer_arguments+=(-AppleLanguages "($language)")
   "$renderer" "${renderer_arguments[@]}"
@@ -480,9 +484,13 @@ case "$MODE" in
     render_preview en dark claude signin
     render_preview zh-Hans dark antigravity signin
     render_preview zh-Hans light claude cache-failure
+    render_preview zh-Hans light codex expired
+    render_preview en dark antigravity expired
+    render_preview zh-Hans light claude expired
     render_settings en light codex general
     renderer="$BUILD_ROOT/qa/RenderDesignPreview.app/Contents/MacOS/RenderDesignPreview"
-    "$renderer" "$BUILD_ROOT/qa/settings-zh-Hans-dark-manual.png" --settings --manual --dark -AppleLanguages "(zh-Hans)"
+    "$renderer" "$BUILD_ROOT/qa/settings-zh-Hans-dark-manual.png" --settings --tab=sources --manual --dark -AppleLanguages "(zh-Hans)"
+    "$renderer" "$BUILD_ROOT/qa/history-zh-Hans-light.png" --history -AppleLanguages "(zh-Hans)"
     render_token_themes "$renderer" en "$BUILD_ROOT/qa"
     ;;
   --render-token-themes)

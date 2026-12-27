@@ -4,6 +4,7 @@ import SwiftUI
 struct AntigravityQuotaView: View {
     let store: AntigravityUsageStore
     var now = Date()
+    var isMuted = false
 
     var body: some View {
         if let snapshot = store.snapshot, !snapshot.panelGroups.isEmpty {
@@ -17,7 +18,7 @@ struct AntigravityQuotaView: View {
                     .font(.system(size: AppTheme.TypeSize.caption, weight: .medium))
                     .foregroundStyle(AppTheme.primaryText)
                     .accessibilityIdentifier("antigravity.singleGroupTitle")
-                    QuotaMeterColumns(meters: groups[0].orderedQuotas.map(meter), now: now)
+                    QuotaMeterColumns(meters: groups[0].orderedQuotas.map(meter), isMuted: isMuted, now: now)
                 }
             } else {
                 table(groups, in: snapshot)
@@ -45,7 +46,7 @@ struct AntigravityQuotaView: View {
                         Text(title(group))
                             .font(.system(size: AppTheme.TypeSize.cardTitle, weight: .medium))
                             .foregroundStyle(AppTheme.primaryText)
-                        if group.isExhausted {
+                        if !isMuted, group.isExhausted(at: now) {
                             Text(L10n.text("antigravity.quota.exhausted_short", fallback: "Used up"))
                                 .font(.system(size: AppTheme.TypeSize.small))
                                 .foregroundStyle(AppTheme.quotaCritical.text)
@@ -86,14 +87,15 @@ struct AntigravityQuotaView: View {
 
     private func cell(_ meter: QuotaMeter, group: AntigravityQuotaGroup) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            QuotaPercentText(quota: meter.quota, size: 18, isMuted: meter.isExpired)
-            QuotaProgressBar(quota: meter.quota, height: 5, isMuted: meter.isExpired)
+            QuotaPercentText(quota: meter.quota, size: 18, isMuted: isMuted)
+            QuotaProgressBar(quota: meter.quota, height: 5, isMuted: isMuted)
             Text(meter.resetText(short: true, now: now))
                 .font(.system(size: AppTheme.TypeSize.small))
                 .monospacedDigit()
                 .foregroundStyle(AppTheme.secondaryText)
-                .lineLimit(1)
+                .lineLimit(2)
                 .minimumScaleFactor(0.85)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .help(meter.exactResetText)
@@ -117,7 +119,7 @@ struct AntigravityQuotaView: View {
 
     private func meter(_ quota: QuotaWindow) -> QuotaMeter {
         QuotaMeter(
-            quota, expiryReference: store.expiryReferenceDate,
+            quota, expiryReference: now,
             noteWithoutReset: quota.remainingPercent == 100
                 ? L10n.text("antigravity.quota.no_reset_time", fallback: "No reset time reported") : nil)
     }

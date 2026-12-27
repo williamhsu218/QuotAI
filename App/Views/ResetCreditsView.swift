@@ -4,13 +4,16 @@ import SwiftUI
 struct ResetCreditsView: View {
     let snapshot: UsageSnapshot
     @State private var isExpanded = false
+    private let credits: [ResetCredit]
+    private let availableCount: Int
 
-    private var credits: [ResetCredit] {
-        snapshot.resetCredits.sorted { ($0.expiresAt ?? .distantFuture) < ($1.expiresAt ?? .distantFuture) }
+    init(snapshot: UsageSnapshot, now: Date = Date()) {
+        self.snapshot = snapshot
+        (availableCount, credits) = snapshot.displayableResetCredits(at: now)
     }
 
     private var isUnavailable: Bool {
-        !snapshot.hasCurrentResetCreditData && snapshot.availableResetCount == 0 && snapshot.resetCredits.isEmpty
+        !snapshot.hasCurrentResetCreditData && availableCount == 0
     }
 
     var body: some View {
@@ -23,6 +26,7 @@ struct ResetCreditsView: View {
                     summary.contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityIdentifier("quota.resetCredits.toggle")
                 .accessibilityValue(
                     isExpanded
                         ? L10n.text("panel.expanded", fallback: "Expanded")
@@ -40,8 +44,8 @@ struct ResetCreditsView: View {
                     }
                 }
                 .padding(.bottom, 2)
-                if snapshot.availableResetCount > credits.count {
-                    Text("+\(snapshot.availableResetCount - credits.count)")
+                if availableCount > credits.count {
+                    Text("+\(availableCount - credits.count)")
                         .font(.system(size: AppTheme.TypeSize.small)).foregroundStyle(AppTheme.secondaryText)
                 }
             }
@@ -70,13 +74,16 @@ struct ResetCreditsView: View {
         if isUnavailable {
             return L10n.text("reset.accessibility_unavailable", fallback: "Usage Resets temporarily unavailable")
         }
-        return snapshot.availableResetCount == 1
+        return availableCount == 1
             ? L10n.format("reset.available_single_format", fallback: "%d reset available", 1)
-            : L10n.format("reset.available_format", fallback: "%d resets available", snapshot.availableResetCount)
+            : L10n.format("reset.available_format", fallback: "%d resets available", availableCount)
     }
 
     private var detail: String? {
-        guard snapshot.availableResetCount > 0 else { return nil }
+        guard availableCount > 0 else { return nil }
+        if !snapshot.hasCurrentResetCreditData {
+            return L10n.text("widget.historical", fallback: "Previous query")
+        }
         guard let first = credits.first else {
             return L10n.text("reset.expiry_unavailable", fallback: "Expiry details unavailable")
         }

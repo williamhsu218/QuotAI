@@ -15,6 +15,8 @@
 
 "usage.local_source" = "来源：本机会话日志";
 "usage.local_partial" = "本地日志 · 部分记录无法读取";
+"usage.partial" = "数据不完整";
+"usage.local_estimate" = "含旧版归档日志的估算用量";
 "usage.local_loading" = "正在读取本机会话日志…";
 "usage.local_unavailable" = "无法完整读取本机会话日志";
 "usage.local_empty" = "本机会话日志暂无 token 记录";
@@ -106,7 +108,8 @@
 "settings.every_hour" = "每小时";
 "settings.codex_path" = "程序位置";
 "settings.version_format" = "版本 %@（%@）";
-"settings.privacy_note" = "额度只通过各家官方命令行读取，QuotAI 不读取也不保存登录信息。";
+"settings.privacy_note" = "额度来自官方命令行，本地 Token 统计使用会话日志。QuotAI 不保存登录凭据或对话正文。";
+"settings.refresh_includes_manual" = "「刷新全部」也会手动查询 %@。";
 
 "error.parser.missing_response" = "Codex 没有返回额度数据。";
 "error.parser.server_format" = "Codex App Server 返回错误：%@";
@@ -166,7 +169,7 @@
 "claude.query.queried_format" = "查询于 %@ · 本机 Claude /usage";
 "claude.query.historical_detail" = "显示上次查询结果，请刷新更新";
 "claude.query.source_detail" = "查询结果快照；未提供源采样时间与账号标识";
-"claude.query.settings_detail" = "开启后运行 Claude 自带的 /usage 命令查询额度，不会生成模型回复，也不读取登录凭据和对话。";
+"claude.query.settings_detail" = "用 Claude 的 /usage 命令查询额度，不生成模型回复。Token 统计来自本机会话日志。";
 "claude.query.clear" = "清除";
 "claude.query.refresh_help" = "查询一次 Claude 额度，不生成模型回复";
 "claude.query.clock_changed" = "系统时间已变化，请刷新";
@@ -307,7 +310,8 @@
 "claude.query.saved_result" = "上次查询结果";
 "usage.history_clear_short" = "清空…";
 "history.empty_recording" = "下次刷新额度时会记录第一条。";
-"history.local_only" = "只存在这台 Mac 上，最多 30 天";
+"history.local_only" = "仅本机保存 · 最多 30 天或 12,000 条";
+"history.reading" = "正在读取本机历史记录…";
 "history.group" = "模型组";
 "history.range_empty" = "这段时间没有记录";
 "history.no_sample" = "没有数据";

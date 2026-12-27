@@ -299,11 +299,61 @@ struct LocalTokenUsageReaderTests {
 
         try write([filler, record, String(record.dropLast(9))].joined(separator: "\n"), to: transcript)
         #expect(try await lifetime() == 5)
+        #expect(try await reader.read(.claudeCode, now: now, calendar: calendar).isPartial)
         try write([filler, record, record].joined(separator: "\n"), to: transcript)
         #expect(try await lifetime() == 10)
+        #expect(try await !reader.read(.claudeCode, now: now, calendar: calendar).isPartial)
         try write([filler, record, record, record, ""].joined(separator: "\n"), to: transcript)
         #expect(try await lifetime() == 15)
         #expect(try await lifetime() == 15)
+    }
+
+    @Test("An Antigravity document being rewritten keeps the last complete totals until it is readable")
+    func incompleteSessionDocument() async throws {
+        let home = try temporaryHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let ledger = home.appendingPathComponent("Support/token-activity-v1.json")
+        let session = home.appendingPathComponent(".gemini/antigravity-cli/sessions/session.json")
+        let prefix = #"{"messages":[{"timestamp":"2024-03-09T17:00:00Z","input_tokens":"#
+        let reader = LocalTokenUsageReader(home: home, claudeConfigDirectory: nil, ledgerURL: ledger)
+        try write(prefix + "42}]}", to: session)
+        let first = try await reader.read(.antigravity, now: now, calendar: calendar)
+        #expect(!first.isPartial && first.activity?.summary?.lifetimeTokens == 42)
+        let original = try Data(contentsOf: ledger)
+        for partial in [prefix, #"{"messages":["#, ""] {
+            try write(partial, to: session)
+            let interim = try await reader.read(.antigravity, now: now, calendar: calendar)
+            #expect(interim.isPartial && interim.activity == first.activity)
+            #expect(try Data(contentsOf: ledger) == original)
+        }
+        let restarted = LocalTokenUsageReader(home: home, claudeConfigDirectory: nil, ledgerURL: ledger)
+        let cached = try await restarted.read(.antigravity, now: now, calendar: calendar)
+        #expect(cached.isPartial && cached.activity == first.activity)
+        try write(prefix + "123}]}", to: session)
+        let recovered = try await restarted.read(.antigravity, now: now, calendar: calendar)
+        #expect(!recovered.isPartial && recovered.activity?.summary?.lifetimeTokens == 123)
+    }
+
+    @Test("A corrupt completed usage line marks valid totals as partial and survives a restart")
+    func malformedUsageLine() async throws {
+        let home = try temporaryHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let ledger = home.appendingPathComponent("Support/token-activity-v1.json")
+        let file = home.appendingPathComponent(".claude/projects/project/chat.jsonl")
+        let reader = LocalTokenUsageReader(home: home, claudeConfigDirectory: nil, ledgerURL: ledger)
+        let broken = #"{"message":{"usage":{"output_tokens":"#
+        try write([broken, claudeRecord("m1", tokens: 15)].joined(separator: "\n"), to: file)
+        let result = try await reader.read(.claudeCode, now: now, calendar: calendar)
+        #expect(result.isPartial && result.activity?.summary?.lifetimeTokens == 15)
+        let restarted = LocalTokenUsageReader(home: home, claudeConfigDirectory: nil, ledgerURL: ledger)
+        #expect(try await restarted.read(.claudeCode, now: now, calendar: calendar) == result)
+        for replacement in [broken, ""] {
+            try write(replacement, to: file)
+            #expect(try await restarted.read(.claudeCode, now: now, calendar: calendar) == result)
+        }
+        try write(claudeRecord("m1", tokens: 17), to: file)
+        let corrected = try await restarted.read(.claudeCode, now: now, calendar: calendar)
+        #expect(!corrected.isPartial && corrected.activity?.summary?.lifetimeTokens == 17)
     }
 
     @Test("A record that cannot be counted does not stop later totals")
@@ -357,6 +407,90 @@ struct LocalTokenUsageReaderTests {
         #expect(!result.isPartial && result.activity?.summary?.lifetimeTokens == 1_440)
     }
 
+    @Test("Sessions with identical step indices and dates have independent usage")
+    func separateSessions() async throws {
+        let home = try temporaryHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let root = home.appendingPathComponent(".gemini/antigravity-cli")
+        let record = #"{"step_index":1,"created_at":"2024-03-09T17:01:00Z","input_tokens":10}"#
+        for name in ["sessions/a/logs/transcript", "sessions/b/logs/transcript", "chats/a", "chats/b"] {
+            try write(record, to: root.appendingPathComponent("\(name).jsonl"))
+        }
+        let reader = LocalTokenUsageReader(home: home, claudeConfigDirectory: nil)
+        let result = try await reader.read(.antigravity, now: now, calendar: calendar)
+        #expect(result.activity?.summary?.lifetimeTokens == 40)
+    }
+
+    @Test("ISO offsets and fractional seconds preserve the local day across midnight")
+    func timestampFormats() async throws {
+        let home = try temporaryHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let records = [
+            #"{"timestamp":"2024-03-09T15:59:59.999999Z","usage":{"input_tokens":7}}"#,
+            #"{"timestamp":"2024-03-09T23:59:59.999999999+08:00","usage":{"input_tokens":5}}"#,
+            #"{"timestamp":"2024-03-10T00:00:00+08:00","usage":{"input_tokens":11}}"#,
+            #"{"timestamp":"2024-03-10T00:00:00.432+0800","usage":{"input_tokens":13}}"#,
+            #"{"timestamp":"2024-03-09T16:01:00Z","usage":{"input_tokens":17}}"#,
+            #"{"timestamp":"2024-03-10","usage":{"input_tokens":19}}"#
+        ]
+        try write(records.joined(separator: "\n"), to: home.appendingPathComponent(".claude/projects/p/chat.jsonl"))
+        let reader = LocalTokenUsageReader(home: home, claudeConfigDirectory: nil)
+        let result = try await reader.read(.claudeCode, now: now, calendar: calendar)
+        #expect(!result.isPartial)
+        #expect(
+            result.activity?.dailyUsageBuckets == [
+                .init(startDate: "2024-03-09", tokens: 12), .init(startDate: "2024-03-10", tokens: 60)
+            ])
+    }
+
+    @Test("Repeated earlier message updates do not undo the completed Claude token count")
+    func reorderedUsage() async throws {
+        let home = try temporaryHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let records = [10, 30, 10].map { claudeRecord("msg_one", tokens: $0) }
+        try write(records.joined(separator: "\n"), to: home.appendingPathComponent(".claude/projects/p/chat.jsonl"))
+        let reader = LocalTokenUsageReader(home: home, claudeConfigDirectory: nil)
+        let result = try await reader.read(.claudeCode, now: now, calendar: calendar)
+        #expect(result.activity?.summary?.lifetimeTokens == 30)
+    }
+
+    @Test("A duplicate written on a later day cannot shrink the completed usage")
+    func laterCopy() async throws {
+        let home = try temporaryHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let root = home.appendingPathComponent(".claude/projects/p")
+        try write(
+            #"{"timestamp":"2024-03-09T15:50:00Z","message":{"id":"m","usage":{"input_tokens":30}}}"#,
+            to: root.appendingPathComponent("full.jsonl"))
+        try write(
+            #"{"timestamp":"2024-03-09T16:10:00Z","message":{"id":"m","usage":{"input_tokens":10}}}"#,
+            to: root.appendingPathComponent("copy.jsonl"))
+        let reader = LocalTokenUsageReader(home: home, claudeConfigDirectory: nil)
+        let result = try await reader.read(.claudeCode, now: now, calendar: calendar)
+        #expect(result.activity?.dailyUsageBuckets == [.init(startDate: "2024-03-09", tokens: 30)])
+    }
+
+    @Test("A failed rollback copy must not overwrite the only version 1 ledger")
+    func rollbackCopyRequired() async throws {
+        let home = try temporaryHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let url = home.appendingPathComponent("Support/token-activity-v1.json")
+        let previous = url.appendingPathExtension("previous")
+        let old = #"{"version":1,"providers":{}}"#
+        try write(old, to: url)
+        try FileManager.default.createDirectory(at: previous, withIntermediateDirectories: true)
+        try write(claudeRecord("new", tokens: 5), to: home.appendingPathComponent(".claude/projects/p/new.jsonl"))
+        let reader = LocalTokenUsageReader(home: home, claudeConfigDirectory: nil, ledgerURL: url)
+        let result = try await reader.read(.claudeCode, now: now, calendar: calendar)
+        #expect(result.isPartial && result.activity?.summary?.lifetimeTokens == 5)
+        #expect(try String(contentsOf: url, encoding: .utf8) == old)
+        try FileManager.default.removeItem(at: previous)
+        let retried = try await reader.read(.claudeCode, now: now, calendar: calendar)
+        #expect(!retried.isPartial && retried.activity?.summary?.lifetimeTokens == 5)
+        #expect(try String(contentsOf: previous, encoding: .utf8) == old)
+        #expect(try FileManager.default.attributesOfItem(atPath: previous.path)[.posixPermissions] as? Int == 0o600)
+    }
+
     @Test("A version 1 ledger keeps archived usage and stops adding up its copies")
     func upgradesVersionOneLedger() async throws {
         let home = try temporaryHome()
@@ -376,7 +510,7 @@ struct LocalTokenUsageReaderTests {
 
         let reader = LocalTokenUsageReader(home: home, claudeConfigDirectory: nil, ledgerURL: ledgerURL)
         let result = try await reader.read(.antigravity, now: now, calendar: calendar)
-        #expect(result.hasArchivedHistory && !result.isPartial)
+        #expect(result.hasArchivedHistory && result.includesEstimates && !result.isPartial)
         #expect(result.activity?.summary?.lifetimeTokens == 1_180)
 
         // The earlier file stays available for the previous release until the history is cleared.

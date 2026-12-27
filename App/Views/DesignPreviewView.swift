@@ -58,6 +58,7 @@ struct DesignPreviewView: View {
             codexSnapshot: store.snapshot,
             antigravitySnapshot: antigravityStore.snapshot,
             isStayAwakeActive: stayAwakeStore.isActive,
+            now: Date(),
             claudeCodeSnapshot: claudeCodeStore.snapshot,
             claudeCodeEnabled: claudeCodeStore.isEnabled,
             claudeCodeAvailable: claudeCodeStore.isInstalled,

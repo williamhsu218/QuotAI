@@ -27,21 +27,28 @@ struct SourceSettingsView: View {
             antigravitySection
             Section {
                 HStack {
-                    SettingsNote(
-                        L10n.text(
-                            "settings.privacy_note",
-                            fallback:
-                                "Quota is read only through each provider's official command line tool. QuotAI does not read or keep your sign-in details."
-                        ))
-                    if registry.visibleProviders.count > 1 {
+                    let targets = registry.visibleProviders
+                    VStack(alignment: .leading, spacing: 4) {
+                        if targets.count > 1, let warning = manualRefreshNotice(for: targets) {
+                            SettingsNote(warning, color: AppTheme.quotaAttention.text)
+                                .accessibilityIdentifier("settings.manualRefreshNotice")
+                        }
+                        SettingsNote(
+                            L10n.text(
+                                "settings.privacy_note",
+                                fallback:
+                                    "Quota comes from official CLIs. Local token totals use session logs. QuotAI stores no sign-in details or conversation text."
+                            ))
+                    }
+                    if targets.count > 1 {
                         Spacer(minLength: AppTheme.Spacing.medium)
                         Button(L10n.text("action.refresh_all", fallback: "Refresh All")) {
-                            for provider in registry.visibleProviders {
+                            for provider in targets {
                                 Task { await registry.refreshIfVisible(provider) }
                             }
                         }
                         .fixedSize()
-                        .disabled(registry.visibleProviders.contains { registry.store(for: $0).isLoading })
+                        .disabled(targets.contains { registry.store(for: $0).isLoading })
                         .accessibilityIdentifier("settings.refreshAll")
                     }
                 }
@@ -58,6 +65,17 @@ struct SourceSettingsView: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             pathRevision &+= 1
         }
+    }
+
+    private func manualRefreshNotice(for targets: [QuotaProvider]) -> String? {
+        let manual = targets.filter {
+            ($0 == .antigravity && (antigravityManualOnly || antigravity.awaitingCLISignIn))
+                || ($0 == .claudeCode && (claudeInterval == 0 || claude.awaitingCLISignIn))
+        }
+        guard !manual.isEmpty else { return nil }
+        return L10n.format(
+            "settings.refresh_includes_manual", fallback: "Refresh All also queries %@ manually.",
+            manual.map(\.displayName).joined(separator: L10n.isSimplifiedChinese ? "、" : ", "))
     }
 
     // MARK: Codex
@@ -162,7 +180,7 @@ struct SourceSettingsView: View {
                     L10n.text(
                         "claude.query.settings_detail",
                         fallback:
-                            "When it is on, QuotAI runs Claude's own /usage command. This generates no model response, and QuotAI does not read your credentials or conversations."
+                            "QuotAI uses Claude's /usage command for quota without generating a model response. Token totals come from local session logs."
                     ))
             }
             ForEach([claude.migrationWarning, claudeError ?? ""].filter { !$0.isEmpty }, id: \.self) {

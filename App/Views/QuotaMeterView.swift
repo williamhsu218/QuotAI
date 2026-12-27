@@ -4,17 +4,17 @@ import SwiftUI
 /// place and says why there is no number.
 struct QuotaMeter: Identifiable {
     let kind: QuotaKind
-    var quota: QuotaWindow?
+    let quota: QuotaWindow?
     /// The reset time has passed, so the number belongs to the previous window.
-    var isExpired = false
+    let isExpired: Bool
     /// Replaces the reset time.
-    var note: String?
+    let note: String?
 
     var id: QuotaKind { kind }
 
     init(kind: QuotaKind, quota: QuotaWindow?, isExpired: Bool = false, note: String? = nil) {
         self.kind = kind
-        self.quota = quota
+        self.quota = isExpired ? nil : quota
         self.isExpired = isExpired
         self.note = note
     }
@@ -42,7 +42,7 @@ struct QuotaMeter: Identifiable {
     }
 
     @MainActor func accessibilityText(now: Date) -> String {
-        guard let quota, !isExpired else { return "\(kind.displayName), \(resetText(short: false, now: now))" }
+        guard let quota else { return "\(kind.displayName), \(resetText(short: false, now: now))" }
         return L10n.format(
             "quota.accessibility_format", fallback: "%@, %d%% left, %@", kind.displayName, quota.remainingPercent,
             exactResetText)

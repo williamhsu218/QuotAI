@@ -7,11 +7,13 @@ struct LocalTokenUsageResult: Equatable, Sendable {
     let activity: TokenActivity?
     let isPartial: Bool
     let hasArchivedHistory: Bool
+    let includesEstimates: Bool
 
-    init(activity: TokenActivity?, isPartial: Bool, hasArchivedHistory: Bool = false) {
+    init(activity: TokenActivity?, isPartial: Bool, hasArchivedHistory: Bool = false, includesEstimates: Bool = false) {
         self.activity = activity
         self.isPartial = isPartial
         self.hasArchivedHistory = hasArchivedHistory
+        self.includesEstimates = includesEstimates
     }
 }
 
@@ -32,13 +34,16 @@ actor LocalTokenUsageReader {
         let tokens: Int64
 
         /// Usage for one message is cumulative, so the larger value is the later one.
-        func isNewer(than other: DailyMessageUsage) -> Bool { (day, tokens) > (other.day, other.tokens) }
+        func isNewer(than other: DailyMessageUsage) -> Bool { (tokens, day) > (other.tokens, other.day) }
     }
 
     /// Where parsing stopped, and a check that the text before it is the same.
     private struct ResumePoint: Codable, Equatable {
         let offset: Int
         let fingerprint: UInt64
+        /// Parse errors before the resume point survive appends. An unfinished
+        /// final line is retried, so its transient error must not be carried over.
+        var skippedBeforeOffset: Bool?
     }
 
     private struct TrackedFile: Codable {
@@ -53,6 +58,8 @@ actor LocalTokenUsageReader {
         var resume: ResumePoint?
         var skippedRecords: Bool?
         var identifiesRecords: Bool?
+        /// Reparse live files once when message identity or aggregation changes.
+        var parserVersion: Int?
     }
 
     private struct ParsedLog {
@@ -94,8 +101,10 @@ actor LocalTokenUsageReader {
     private struct Totals {
         let days: [String: Int64]
         let hasArchivedHistory: Bool
+        let includesEstimates: Bool
     }
 
+    private static let parserVersion = 1
     private static let recordLimit = 16 * 1024 * 1024
     private static let ledgerLimit = 32 * 1024 * 1024
     private static let chunkSize = 1024 * 1024
@@ -131,7 +140,10 @@ actor LocalTokenUsageReader {
 
     func hasSavedHistory() -> Bool {
         if let ledger, !ledger.providers.isEmpty { return true }
-        return ledgerURL.map { FileManager.default.fileExists(atPath: $0.path) } ?? false
+        guard let ledgerURL else { return false }
+        return [ledgerURL, Self.previousLedgerURL(for: ledgerURL)].contains {
+            FileManager.default.fileExists(atPath: $0.path)
+        }
     }
 
     func clearHistory() throws {
@@ -188,11 +200,10 @@ actor LocalTokenUsageReader {
             let saved = tracked[file.key]
             let isCurrent =
                 saved?.timeZoneIdentifier == timeZoneIdentifier
-                && (provider != .antigravity || saved?.identifiesRecords == true)
-            let resumable = isCurrent ? saved : nil
-            if let resumable, resumable.stamp == stamp {
-                partial = partial || resumable.skippedRecords == true
-                if resumable.isArchived {
+                && saved?.parserVersion == Self.parserVersion
+            if isCurrent, let saved, saved.stamp == stamp {
+                partial = partial || saved.skippedRecords == true
+                if saved.isArchived {
                     tracked[file.key]?.isArchived = false
                     changed = true
                     savesNow = true
@@ -207,11 +218,15 @@ actor LocalTokenUsageReader {
                 let context = LogContext(
                     provider: provider,
                     conversation: "\(file.rootID)|\(Self.conversation(of: file.log.relativePath))", dates: dates)
-                let parsed = try Self.parse(file.log, stamp: stamp, context: context, continuing: resumable)
+                let parsed = try Self.parse(
+                    file.log, stamp: stamp, context: context, previous: saved, canResume: isCurrent)
                 partial = partial || parsed.skippedRecords || parsed.isIncomplete
                 // Keep the earlier totals when a log could not be read to the end.
                 if parsed.isIncomplete, saved != nil { continue }
                 guard !parsed.days.isEmpty || !parsed.messages.isEmpty else {
+                    // A damaged replacement with no readable records is not a
+                    // valid empty session. Keep the last known usage for retry.
+                    if parsed.skippedRecords, saved != nil { continue }
                     if tracked.removeValue(forKey: file.key) != nil { changed = true }
                     if !parsed.isIncomplete {
                         logsWithoutUsage[id, default: [:]][file.key] = LogWithoutUsage(
@@ -225,7 +240,7 @@ actor LocalTokenUsageReader {
                     timeZoneIdentifier: timeZoneIdentifier, days: parsed.days,
                     messages: parsed.messages.isEmpty ? nil : parsed.messages,
                     resume: parsed.resume, skippedRecords: parsed.skippedRecords ? true : nil,
-                    identifiesRecords: provider == .antigravity ? true : nil)
+                    identifiesRecords: provider == .antigravity ? true : nil, parserVersion: Self.parserVersion)
                 changed = true
                 savesNow = savesNow || saved == nil || (parsed.resume != nil && saved?.resume == nil)
             } catch is CancellationError {
@@ -237,7 +252,7 @@ actor LocalTokenUsageReader {
         try Task.checkCancellation()
 
         let found = Set(discovery.files.map(\.key))
-        if let known = logsWithoutUsage[id], known.count > found.count {
+        if let known = logsWithoutUsage[id], known.keys.contains(where: { !found.contains($0) }) {
             logsWithoutUsage[id] = known.filter { found.contains($0.key) }
         }
         for (key, file) in tracked where !file.isArchived && !found.contains(key) {
@@ -290,10 +305,8 @@ actor LocalTokenUsageReader {
             }
             if loaded.version < LedgerArchive.currentVersion {
                 // Earlier releases cannot read the new version. Keep their file.
-                let previous = Self.previousLedgerURL(for: ledgerURL)
-                if !FileManager.default.fileExists(atPath: previous.path) {
-                    try? FileManager.default.copyItem(at: ledgerURL, to: previous)
-                }
+                try PrivateJSONFile.preserve(
+                    ledgerURL, at: Self.previousLedgerURL(for: ledgerURL), maximumBytes: Self.ledgerLimit)
             }
             loaded.version = LedgerArchive.currentVersion
             for (id, files) in unsavedFiles {
@@ -332,7 +345,7 @@ actor LocalTokenUsageReader {
     private func result(
         from totals: Totals, isPartial: Bool, now: Date, dates: UsageDates
     ) -> LocalTokenUsageResult {
-        let today = dates.day.string(from: now)
+        let today = dates.dayKey(now)
         let buckets = totals.days.keys.filter { $0 <= today }.sorted().map {
             DailyUsageBucket(startDate: $0, tokens: totals.days[$0, default: 0])
         }
@@ -347,22 +360,22 @@ actor LocalTokenUsageReader {
         return LocalTokenUsageResult(
             activity: TokenActivity(dailyUsageBuckets: buckets, summary: summary),
             isPartial: isPartial,
-            hasArchivedHistory: totals.hasArchivedHistory)
+            hasArchivedHistory: totals.hasArchivedHistory, includesEstimates: totals.includesEstimates)
     }
 
     private static func aggregate(_ files: [String: TrackedFile], provider: QuotaProvider) -> Totals {
         var days: [String: Int64] = [:]
         var hasArchivedHistory = false
-        var files = files
+        var includesEstimates = false
         if provider == .antigravity {
-            let oldFiles = files.filter { $0.value.identifiesRecords != true }
-            days = totalsWithoutCopies(Array(oldFiles.values))
-            hasArchivedHistory = !days.isEmpty && oldFiles.values.contains(where: \.isArchived)
-            for key in oldFiles.keys { files[key] = nil }
+            let oldFiles = files.values.filter { $0.identifiesRecords != true }
+            days = totalsWithoutCopies(oldFiles)
+            includesEstimates = !days.isEmpty
+            hasArchivedHistory = includesEstimates && oldFiles.contains(where: \.isArchived)
         }
         // Copies of a transcript share record IDs, so each ID counts once.
         var messages: [String: (usage: DailyMessageUsage, archived: Bool)] = [:]
-        for file in files.values {
+        for file in files.values where provider != .antigravity || file.identifiesRecords == true {
             for (day, tokens) in file.days where tokens > 0 {
                 days[day] = sum(days[day, default: 0], tokens)
                 hasArchivedHistory = hasArchivedHistory || file.isArchived
@@ -379,7 +392,7 @@ actor LocalTokenUsageReader {
             days[usage.day] = sum(days[usage.day, default: 0], usage.tokens)
             hasArchivedHistory = hasArchivedHistory || archived
         }
-        return Totals(days: days, hasArchivedHistory: hasArchivedHistory)
+        return Totals(days: days, hasArchivedHistory: hasArchivedHistory, includesEstimates: includesEstimates)
     }
 
     /// Antigravity writes each record to two transcripts and to the parts of
@@ -417,9 +430,17 @@ actor LocalTokenUsageReader {
     }
 
     private static func conversation(of relativePath: String) -> String {
-        let folders = relativePath.split(separator: "/").dropLast()
-        let end = folders.firstIndex { antigravityLogFolders.contains(String($0)) } ?? folders.endIndex
-        return folders[..<end].joined(separator: "/")
+        let components = relativePath.split(separator: "/")
+        let folders = components.dropLast()
+        // The conversation can be *inside* sessions/ or chats/. Only strip the
+        // shared transcript and chunk suffix, preserving the conversation ID.
+        if let end = folders.firstIndex(where: { $0 == "logs" || $0 == "chunks" }) {
+            return folders[..<end].joined(separator: "/")
+        }
+        if folders.last == "sessions" || folders.last == "chats" {
+            return relativePath
+        }
+        return folders.joined(separator: "/")
     }
 
     private func discoverFiles(
@@ -476,38 +497,53 @@ actor LocalTokenUsageReader {
     }
 
     private static func parse(
-        _ log: SessionLogFinder.File, stamp: FileStamp, context: LogContext, continuing saved: TrackedFile?
+        _ log: SessionLogFinder.File, stamp: FileStamp, context: LogContext, previous saved: TrackedFile?,
+        canResume: Bool
     ) throws -> ParsedLog {
-        let descriptor = open(log.path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
+        let descriptor = open(log.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
         guard descriptor >= 0 else { throw CocoaError(.fileReadUnknown) }
         defer { close(descriptor) }
+        var status = stat()
+        guard fstat(descriptor, &status) == 0, status.st_mode & S_IFMT == S_IFREG,
+            stamp.size >= 0, status.st_size >= stamp.size
+        else { throw CocoaError(.fileReadUnknown) }
 
         var parsed = ParsedLog()
+        guard stamp.size > 0 else {
+            parsed.isIncomplete = saved != nil
+            return parsed
+        }
         if log.path.lowercased().hasSuffix(".json") {
+            // A session document may be truncated and rewritten in place.
+            // Never replace good totals with a half-written or oversized file.
             guard stamp.size <= recordLimit else {
-                parsed.skippedRecords = true
+                parsed.isIncomplete = true
                 return parsed
             }
             let data = bytes(descriptor, from: 0, count: stamp.size)
-            data.withUnsafeBytes { _ = consume($0, context: context, into: &parsed) }
-            parsed.isIncomplete = data.count < stamp.size
+            let decoded = data.withUnsafeBytes {
+                consume($0, context: context, into: &parsed, validateDocument: saved != nil)
+            }
+            parsed.isIncomplete = data.count < stamp.size || (!decoded && (saved != nil || parsed.skippedRecords))
             return parsed
         }
 
         var position = 0
         // A log that did not grow but has a new date was edited in place.
-        if let saved, let savedSize = saved.stamp?.size, stamp.size > savedSize, let resume = saved.resume,
-            resume.offset <= savedSize, fingerprint(descriptor, before: resume.offset) == resume.fingerprint
+        if canResume, let saved, let savedSize = saved.stamp?.size, stamp.size > savedSize, let resume = saved.resume,
+            resume.offset >= resumeThreshold, resume.offset <= savedSize,
+            fingerprint(descriptor, before: resume.offset) == resume.fingerprint
         {
             position = resume.offset
             parsed.days = saved.days
             parsed.messages = saved.messages ?? [:]
-            parsed.skippedRecords = saved.skippedRecords == true
+            parsed.skippedRecords = resume.skippedBeforeOffset ?? (saved.skippedRecords == true)
         }
 
         // Read up to the size seen at discovery even if the agent is still
         // appending, and bound each line.
-        let buffer = UnsafeMutableRawBufferPointer.allocate(byteCount: chunkSize, alignment: 16)
+        let buffer = UnsafeMutableRawBufferPointer.allocate(
+            byteCount: min(chunkSize, stamp.size - position), alignment: 16)
         defer { buffer.deallocate() }
         guard let base = buffer.baseAddress else { return parsed }
         var lineStart = position
@@ -550,6 +586,7 @@ actor LocalTokenUsageReader {
         parsed.isIncomplete = position < stamp.size
         // The last line may still be written. Count it if it is complete, and
         // otherwise start with it next time.
+        let skippedBeforeTail = parsed.skippedRecords
         if !pending.isEmpty,
             pending.withUnsafeBytes({ consume($0, context: context, into: &parsed) })
         {
@@ -557,7 +594,9 @@ actor LocalTokenUsageReader {
         }
         if !parsed.isIncomplete, lineStart >= resumeThreshold {
             parsed.resume = fingerprint(descriptor, before: lineStart).map {
-                ResumePoint(offset: lineStart, fingerprint: $0)
+                ResumePoint(
+                    offset: lineStart, fingerprint: $0,
+                    skippedBeforeOffset: lineStart < position ? skippedBeforeTail : nil)
             }
         }
         return parsed
@@ -597,18 +636,23 @@ actor LocalTokenUsageReader {
 
     /// Returns whether the line was a complete record that may have usage.
     private static func consume(
-        _ line: UnsafeRawBufferPointer, context: LogContext, into parsed: inout ParsedLog
+        _ line: UnsafeRawBufferPointer, context: LogContext, into parsed: inout ParsedLog,
+        validateDocument: Bool = false
     ) -> Bool {
         guard let start = line.baseAddress, !line.isEmpty else { return false }
         // Most transcript rows contain only prompts or tool output.
         let markers = context.provider == .claudeCode ? claudeMarkers : antigravityMarkers
-        guard markers.contains(where: { memmem(start, line.count, $0, $0.count) != nil }) else { return false }
+        guard validateDocument || markers.contains(where: { memmem(start, line.count, $0, $0.count) != nil })
+        else { return false }
         // Foundation's temporary objects would otherwise stay until the whole
         // log is read, which is gigabytes for a long session.
         return autoreleasepool {
             let data = Data(
                 bytesNoCopy: UnsafeMutableRawPointer(mutating: start), count: line.count, deallocator: .none)
-            guard let json = try? JSONSerialization.jsonObject(with: data) else { return false }
+            guard let json = try? JSONSerialization.jsonObject(with: data) else {
+                parsed.skippedRecords = true
+                return false
+            }
             collect(json, context: context, into: &parsed)
             return true
         }
@@ -645,10 +689,12 @@ actor LocalTokenUsageReader {
             parsed.skippedRecords = true
             return
         }
-        let day = context.dates.day.string(from: date)
+        let day = context.dates.dayKey(date)
         if let id = recordID(record: record, payload: payload, date: date, context: context) {
             // Claude writes cumulative usage for successive updates to one message.
-            parsed.messages[id] = DailyMessageUsage(day: day, tokens: tokens)
+            let usage = DailyMessageUsage(day: day, tokens: tokens)
+            if let previous = parsed.messages[id], !usage.isNewer(than: previous) { return }
+            parsed.messages[id] = usage
         } else {
             parsed.days[day] = sum(parsed.days[day, default: 0], tokens)
         }
@@ -661,7 +707,9 @@ actor LocalTokenUsageReader {
             guard let id = payload["id"] as? String, !id.isEmpty else { return nil }
             return digest(id)
         }
-        guard let step = (record["step_index"] ?? payload["step_index"]) as? NSNumber else { return nil }
+        guard let number = (record["step_index"] ?? payload["step_index"]) as? NSNumber,
+            CFGetTypeID(number) != CFBooleanGetTypeID(), let step = UInt64(number.stringValue)
+        else { return nil }
         // Copies are in the same conversation, so a short digest is enough.
         return String(digest("\(context.conversation)|\(step)|\(millis(date))").prefix(16))
     }
@@ -698,13 +746,13 @@ actor LocalTokenUsageReader {
 
     private func currentStreak(_ days: [String: Int64], now: Date, dates: UsageDates) -> Int {
         var date = now
-        if days[dates.day.string(from: date)] == nil,
+        if days[dates.dayKey(date)] == nil,
             let yesterday = dates.calendar.date(byAdding: .day, value: -1, to: date)
         {
             date = yesterday
         }
         var streak = 0
-        while days[dates.day.string(from: date), default: 0] > 0 {
+        while days[dates.dayKey(date), default: 0] > 0 {
             streak += 1
             guard let previous = dates.calendar.date(byAdding: .day, value: -1, to: date) else { break }
             date = previous
@@ -715,9 +763,9 @@ actor LocalTokenUsageReader {
 
 private struct UsageDates {
     let calendar: Calendar
-    let day: DateFormatter
-    private let iso = ISO8601DateFormatter()
-    private let isoFractional = ISO8601DateFormatter()
+    private let day: DateFormatter
+    private let iso = Date.ISO8601FormatStyle()
+    private let isoFractional = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
 
     init(timeZone: TimeZone) {
         var calendar = Calendar(identifier: .gregorian)
@@ -728,13 +776,29 @@ private struct UsageDates {
         day.calendar = calendar
         day.timeZone = timeZone
         day.dateFormat = "yyyy-MM-dd"
-        isoFractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    }
+
+    func dayKey(_ date: Date) -> String {
+        // DateFormatter can round the last fraction of a second to midnight.
+        day.string(from: Date(timeIntervalSinceReferenceDate: floor(date.timeIntervalSinceReferenceDate)))
     }
 
     func timestamp(_ record: [String: Any]) -> Date? {
         for key in ["timestamp", "created_at", "createdAt", "time", "date"] {
             if let text = record[key] as? String {
-                if let date = isoFractional.date(from: text) ?? iso.date(from: text) { return date }
+                // Older macOS releases require selecting the fractional form
+                // explicitly. Avoid trying two expensive formatters per record.
+                if let dot = text.firstIndex(of: ".") {
+                    // Ledger identities use milliseconds. Trim finer precision
+                    // before converting to Double so .999999999 never rolls over.
+                    let fraction = text[text.index(after: dot)...].prefix(while: \.isNumber)
+                    let stamp =
+                        fraction.count > 3
+                        ? String(text[..<fraction.prefix(3).endIndex] + text[fraction.endIndex...]) : text
+                    if let date = try? isoFractional.parse(stamp) { return date }
+                } else if let date = try? iso.parse(text) {
+                    return date
+                }
                 if text.count == 10, let date = day.date(from: text) { return date }
             } else if let number = record[key] as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() {
                 let value = number.doubleValue

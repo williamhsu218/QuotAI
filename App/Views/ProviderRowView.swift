@@ -38,7 +38,7 @@ struct ProviderMark: View {
 /// What a provider that is not expanded shows on its single line.
 struct ProviderRowState {
     enum Status: Equatable {
-        case ready, loading, notQueried, needsSignIn, failed
+        case ready, loading, notQueried, inactive, reset, needsSignIn, failed
     }
 
     var status: Status
@@ -52,17 +52,21 @@ struct ProviderRowState {
         switch status {
         case .needsSignIn: L10n.text("panel.sign_in_needed", fallback: "Sign-in needed")
         case .failed: L10n.text("status.refresh_failed", fallback: "Refresh failed")
-        case .ready, .loading, .notQueried: nil
+        case .ready, .loading, .notQueried, .inactive, .reset: nil
         }
     }
 
     var detail: String? {
         if let problem { return problem }
         if quotas.isEmpty {
-            return status == .loading
-                ? L10n.text("panel.reading", fallback: "Reading…")
-                : L10n.text("panel.not_queried", fallback: "Not queried yet")
+            switch status {
+            case .loading: return L10n.text("panel.reading", fallback: "Reading…")
+            case .inactive: return L10n.text("quota.window.none", fallback: "No active window")
+            case .reset: return L10n.text("quota.window.reset_passed_refresh", fallback: "Reset, refresh to update")
+            default: return L10n.text("panel.not_queried", fallback: "Not queried yet")
+            }
         }
+        if isHistorical { return L10n.text("widget.historical", fallback: "Previous query") }
         return groupTitle.map { L10n.format("panel.lowest_group_format", fallback: "%@ is lowest", $0) }
     }
 }
@@ -131,8 +135,7 @@ struct ProviderRowView: View {
     }
 
     private func miniMeter(_ quota: QuotaWindow) -> some View {
-        let expired = state.expiryReference.map(quota.isExpired(at:)) ?? false
-        let shown = expired ? nil : quota
+        let shown = QuotaMeter(quota, expiryReference: state.expiryReference).quota
         return VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: 3) {
                 Text(quota.kind.shortLabel)
@@ -152,7 +155,7 @@ struct ProviderRowView: View {
             return "\(quota.kind.displayName) \(expired ? "--" : "\(quota.remainingPercent)%")"
         }
         let earlier =
-            state.isHistorical && !state.quotas.isEmpty
+            state.isHistorical && !state.quotas.isEmpty && state.problem != nil
             ? L10n.text("widget.historical", fallback: "Previous query") : nil
         return ([title, state.detail, earlier].compactMap { $0 } + meters).joined(separator: ", ")
     }

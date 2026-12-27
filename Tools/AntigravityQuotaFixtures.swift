@@ -7,16 +7,18 @@ enum AntigravityQuotaFixtures {
         let base = AntigravityQuotaSnapshot.preview
         var groups = base.groups.compactMap { group -> AntigravityQuotaGroup? in
             if scenario == "missing", group.id == "3p" { return nil }
-            let exhausted = scenario == "exhausted" && group.id == "3p"
+            let expired = scenario == "expired" && group.id == "3p"
+            let exhausted = (scenario == "exhausted" || expired) && group.id == "3p"
             return AntigravityQuotaGroup(
                 id: group.id, displayName: group.displayName,
                 fiveHour: .init(
                     kind: .fiveHour,
                     remainingPercent: exhausted ? 0 : scenario == "low" ? 1 : group.fiveHour!.remainingPercent,
-                    resetsAt: group.fiveHour!.resetsAt),
+                    resetsAt: expired ? now.addingTimeInterval(-5) : group.fiveHour!.resetsAt),
                 sevenDay: .init(
                     kind: .sevenDay,
-                    remainingPercent: exhausted ? 0 : scenario == "low" ? 4 : group.sevenDay!.remainingPercent,
+                    remainingPercent: exhausted && !expired
+                        ? 0 : scenario == "low" ? 4 : group.sevenDay!.remainingPercent,
                     resetsAt: group.sevenDay!.resetsAt),
                 isExhausted: exhausted)
         }

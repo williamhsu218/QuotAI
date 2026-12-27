@@ -58,3 +58,28 @@ func historyExhaustions() {
     let value = chart(points)
     #expect(value.exhaustions == [.fiveHour: 3, .sevenDay: 0])
 }
+
+@Test("Hover uses only observations at that time, even across a gap inside a single slot")
+func historyHoverTime() {
+    let value = chart([point(2, 90, resets: 5), point(8, 30), point(9, 70), point(100, 80)])
+    func at(_ minute: Double) -> Int? { value.percent(.fiveHour, at: start.addingTimeInterval(minute * 60)) }
+    #expect(at(1) == nil)
+    #expect(at(2) == 90)
+    #expect(at(5) == nil)
+    #expect(at(7) == nil)
+    #expect(at(8) == 30)
+    #expect(at(9) == 70)
+    #expect(at(100) == 80)
+    #expect(at(101) == nil)
+    let outline = value.outline(.fiveHour)
+    #expect(outline.first?.start == start.addingTimeInterval(120))
+    #expect(outline.dropFirst().first?.start == start.addingTimeInterval(300))
+}
+
+@Test("An earlier exhaustion does not become a new event at the range boundary")
+func historyBoundary() {
+    #expect(chart([point(-10, 0, resets: 0)]).slots[.fiveHour] == [])
+    #expect(chart([point(10, 0, resets: 5)]).slots[.fiveHour] == [])
+    let value = chart([point(-10, 0, resets: 20), point(1, 0, resets: 20), point(21, 0, resets: 40)])
+    #expect(value.exhaustions[.fiveHour] == 1)
+}

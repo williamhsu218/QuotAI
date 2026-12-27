@@ -52,9 +52,9 @@ struct RenderDesignPreview {
 
         let store = UsageStore(
             previewMode: true,
-            previewSnapshot: CommandLine.arguments.contains("--sparse")
-                ? sparseCodexSnapshot
-                : nil
+            previewSnapshot: CommandLine.arguments.contains("--codex-expired")
+                ? expiredCodexSnapshot
+                : CommandLine.arguments.contains("--sparse") ? sparseCodexSnapshot : nil
         )
         let agScenario =
             CommandLine.arguments.first { $0.hasPrefix("--ag-state=") }
@@ -160,6 +160,11 @@ struct RenderDesignPreview {
     /// The popover follows the panel's height. A height that depends on the space
     /// offered makes AppKit and SwiftUI resize each other until the stack overflows.
     private static func checkPanelHeight(_ panel: some View) {
+        let now = Date()
+        let old = QuotaWindow(kind: .fiveHour, remainingPercent: 3, resetsAt: now)
+        let meter = QuotaMeter(old, expiryReference: now)
+        precondition(meter.isExpired && meter.quota == nil, "An expired number must not reach the text or bar")
+        precondition(QuotaMeter(old, expiryReference: now.addingTimeInterval(-1)).quota == old)
         let defaults = UserDefaults.standard
         let provider = defaults.object(forKey: DefaultsKey.panelProvider)
         let expanded = defaults.object(forKey: DefaultsKey.tokenActivityExpanded)
@@ -255,6 +260,15 @@ struct RenderDesignPreview {
         .foregroundStyle(Color.primary)
         .background(Color(nsColor: .windowBackgroundColor))
         .environment(\.colorScheme, colorScheme)
+    }
+
+    private static var expiredCodexSnapshot: UsageSnapshot {
+        let now = Date()
+        return UsageSnapshot(
+            fetchedAt: now.addingTimeInterval(-120),
+            fiveHour: .init(kind: .fiveHour, remainingPercent: 3, resetsAt: now.addingTimeInterval(-30)),
+            sevenDay: .init(kind: .sevenDay, remainingPercent: 75, resetsAt: now.addingTimeInterval(86_400)),
+            availableResetCount: 0, resetCredits: [])
     }
 
     private static var sparseCodexSnapshot: UsageSnapshot {
