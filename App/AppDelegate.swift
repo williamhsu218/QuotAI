@@ -18,6 +18,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
     /// Re-renders the status item so reset windows and stale snapshots are
     /// reflected even when no store value changes.
     private var statusItemClock: Timer?
+    private var statusResetTimer: Timer?
+    private var renderedPresentation: MenuBarPresentation?
 
     private lazy var refreshMenuItem: NSMenuItem = {
         let item = NSMenuItem(title: "", action: #selector(refreshFromQuickMenu(_:)), keyEquivalent: "")
@@ -123,6 +125,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
         stopOutsideClickMonitor()
         statusItemClock?.invalidate()
         statusItemClock = nil
+        statusResetTimer?.invalidate()
+        statusResetTimer = nil
         model.stop()
         stayAwakeStore.shutdown()
         if let statusItem {
@@ -423,7 +427,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
                 self?.updateStatusItemAppearance()
             }
         }
-        timer.tolerance = 10
+        timer.tolerance = 20
         RunLoop.main.add(timer, forMode: .common)
         statusItemClock = timer
     }
@@ -460,7 +464,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
     private func updateStatusItemAppearance() {
         guard let button = statusItem?.button else { return }
 
-        let presentation = menuBarPresentation
+        let provider = effectiveMenuBarQuotaProvider
+        guard let plugin = registry.plugin(for: provider) else { return }
+        let now = Date()
+        let snapshot = registry.displaySnapshots(at: now).first { $0.provider == provider }
+        let groupID = UserDefaults.standard.string(forKey: DefaultsKey.menuBarAntigravityGroup)
+        let mode = menuBarQuotaDisplayMode
+        let presentation = MenuBarPresentation(
+            provider: provider, title: plugin.descriptor.title, symbol: plugin.descriptor.symbol,
+            snapshot: snapshot, selectedGroupID: groupID, mode: mode, isStayAwakeActive: stayAwakeStore.isActive,
+            now: plugin.store.expiryReferenceDate)
+        // A refresh can change just the reset date, with identical numbers.
+        // Claude already publishes a display revision at its own deadlines.
+        let next = snapshot?.group(id: groupID)?.quotas
+            .filter { mode.selectedKinds.contains($0.kind) }.compactMap(\.resetsAt).filter { $0 > now }.min()
+        scheduleStatusReset(provider == .claudeCode ? nil : next)
+        guard presentation != renderedPresentation else { return }
+        renderedPresentation = presentation
         let composite = MenuBarStatusRenderer.image(for: presentation)
 
         button.image = composite
@@ -496,14 +516,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
         registry.resolve(menuBarQuotaProvider)
     }
 
-    private var menuBarPresentation: MenuBarPresentation {
-        let provider = effectiveMenuBarQuotaProvider
-        let plugin = registry.plugin(for: provider)!
-        return MenuBarPresentation(
-            provider: provider, title: plugin.descriptor.title, symbol: plugin.descriptor.symbol,
-            snapshot: registry.displaySnapshots(at: Date()).first { $0.provider == provider },
-            selectedGroupID: UserDefaults.standard.string(forKey: DefaultsKey.menuBarAntigravityGroup),
-            mode: menuBarQuotaDisplayMode, isStayAwakeActive: stayAwakeStore.isActive,
-            now: plugin.store.expiryReferenceDate)
+    /// Redraw at a known reset without querying a provider or shortening polling.
+    private func scheduleStatusReset(_ date: Date?) {
+        guard statusResetTimer?.fireDate != date else { return }
+        statusResetTimer?.invalidate()
+        statusResetTimer = nil
+        guard let date else { return }
+        let timer = Timer(fire: date, interval: 0, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.statusResetTimer = nil
+                self?.updateStatusItemAppearance()
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        statusResetTimer = timer
     }
 }

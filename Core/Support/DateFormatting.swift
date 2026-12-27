@@ -81,6 +81,69 @@ enum DisplayDateFormatter {
         )
     }
 
+    private static let weekdayTimeFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = L10n.locale
+        formatter.timeZone = .autoupdatingCurrent
+        formatter.dateFormat = "EEE HH:mm"
+        return formatter
+    }()
+
+    private static let axisDayFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = L10n.locale
+        formatter.timeZone = .autoupdatingCurrent
+        formatter.setLocalizedDateFormatFromTemplate("MMMd")
+        return formatter
+    }()
+
+    /// The time axis of a chart that covers this many days.
+    static func axisLabel(for date: Date, days: Int) -> String {
+        switch days {
+        case ...1: timeFormatter.string(from: date)
+        case ...7: String(weekdayTimeFormatter.string(from: date).prefix { $0 != " " })
+        default: axisDayFormatter.string(from: date)
+        }
+    }
+
+    /// When a window resets, as short as it can be said: the time left within a
+    /// day, then the weekday, then the date.
+    static func shortReset(for date: Date, now: Date = Date()) -> String {
+        let seconds = date.timeIntervalSince(now)
+        if seconds > 0, seconds < 86_400 {
+            // Round up, so a window never appears to reset before it does.
+            let minutes = Int((seconds / 60).rounded(.up))
+            if minutes < 60 { return L10n.format("date.in_minutes_format", fallback: "in %dm", minutes) }
+            if minutes % 60 == 0 { return L10n.format("date.in_hours_format", fallback: "in %dh", minutes / 60) }
+            return L10n.format(
+                "date.in_hours_minutes_format", fallback: "in %dh %dm", minutes / 60, minutes % 60)
+        }
+        return dayAndTime(date, now: now)
+    }
+
+    /// A time of day, with the weekday or date when it is not today.
+    static func clockTime(_ date: Date, now: Date = Date()) -> String {
+        displayCalendar.isDate(date, inSameDayAs: now) ? timeFormatter.string(from: date) : dayAndTime(date, now: now)
+    }
+
+    static func resetSummary(for date: Date?, now: Date = Date()) -> String {
+        guard let date else { return L10n.text("date.reset_unknown", fallback: "Reset time unknown") }
+        let short = shortReset(for: date, now: now)
+        let seconds = date.timeIntervalSince(now)
+        return seconds > 0 && seconds < 86_400
+            ? L10n.format("date.resets_in_format", fallback: "Resets %@", short)
+            : L10n.format("date.resets_at_format", fallback: "Resets %@", short)
+    }
+
+    private static func dayAndTime(_ date: Date, now: Date) -> String {
+        let days =
+            displayCalendar.dateComponents(
+                [.day], from: displayCalendar.startOfDay(for: now), to: displayCalendar.startOfDay(for: date)
+            ).day ?? 0
+        // The same weekday next week needs its date to be clear.
+        return (1...6).contains(days) ? weekdayTimeFormatter.string(from: date) : monthDayFormatter.string(from: date)
+    }
+
     static func expiryText(for date: Date?) -> String {
         guard let date else {
             return L10n.text("reset.expiry_unknown", fallback: "No fixed expiry time")

@@ -117,9 +117,9 @@ build_preview() {
   esac
 
   case "$settings_tab" in
-    general|menuBar|providers|features|about) ;;
+    general|sources|alerts|about) ;;
     *)
-      echo "settings tab must be general, menuBar, providers, features, or about" >&2
+      echo "settings tab must be general, sources, alerts, or about" >&2
       exit 2
       ;;
   esac
@@ -161,6 +161,7 @@ build_preview() {
     "$ROOT_DIR"/App/Views/*.swift \
     "${preview_entrypoints[@]}" \
     "$ROOT_DIR"/Tools/AntigravityQuotaFixtures.swift \
+    "$ROOT_DIR"/Tools/QuotaHistoryFixtures.swift \
     -framework SwiftUI \
     -framework AppKit
 
@@ -264,6 +265,7 @@ build_preview_renderer() {
     "$ROOT_DIR"/App/Views/*.swift \
     "$ROOT_DIR"/Tools/RenderDesignPreview.swift \
     "$ROOT_DIR"/Tools/AntigravityQuotaFixtures.swift \
+    "$ROOT_DIR"/Tools/QuotaHistoryFixtures.swift \
     -framework SwiftUI \
     -framework AppKit
 
@@ -363,21 +365,24 @@ render_preview() {
       fi
       output="$qa_root/implementation-$language-$appearance-$provider-signin.png"
       ;;
-    standard|recent|waiting|stale|single|weekly|inactive|expired|timeout|cache-failure)
+    expired)
+      output="$qa_root/implementation-$language-$appearance-$provider-expired.png"
+      ;;
+    standard|recent|waiting|stale|single|weekly|inactive|timeout|cache-failure)
       if [[ "$scenario" != "standard" && "$provider" != "claude" ]]; then
         echo "report scenarios require Claude" >&2
         exit 2
       fi
       ;;
-    sparse)
+    sparse|expanded)
       if [[ "$provider" != "codex" ]]; then
-        echo "sparse scenario is only available for Codex" >&2
+        echo "$scenario scenario is only available for Codex" >&2
         exit 2
       fi
-      output="$qa_root/implementation-$language-$appearance-codex-sparse.png"
+      output="$qa_root/implementation-$language-$appearance-codex-$scenario.png"
       ;;
     *)
-      echo "scenario must be standard, sparse, a Claude report scenario or an Argon scenario" >&2
+      echo "scenario must be standard, sparse, expanded, a Claude report scenario or an Argon scenario" >&2
       exit 2
       ;;
   esac
@@ -388,6 +393,8 @@ render_preview() {
   [[ "$provider" == "claude" ]] && renderer_arguments+=(--claude "--claude-state=${scenario/standard/recent}")
   [[ "$appearance" == "dark" ]] && renderer_arguments+=(--dark)
   [[ "$scenario" == "sparse" ]] && renderer_arguments+=(--sparse)
+  [[ "$provider" == "codex" && "$scenario" == "expired" ]] && renderer_arguments+=(--codex-expired)
+  [[ "$scenario" == "expanded" ]] && renderer_arguments+=(--token-expanded)
   renderer_arguments+=(-AppleLanguages "($language)")
   "$renderer" "${renderer_arguments[@]}"
   echo "$output"
@@ -411,14 +418,10 @@ render_settings() {
     exit 2
   fi
 
-  local settings_arguments=(--settings)
+  local settings_arguments=(--settings "--tab=$settings_tab")
   case "$settings_tab" in
-    general) ;;
-    menuBar) settings_arguments+=(--menu-bar) ;;
-    providers) settings_arguments+=(--providers) ;;
-    features) settings_arguments+=(--features) ;;
-    about) settings_arguments+=(--about) ;;
-    *) echo "settings tab must be general, menuBar, providers, features, or about" >&2; exit 2 ;;
+    general|sources|alerts|about) ;;
+    *) echo "settings tab must be general, sources, alerts, or about" >&2; exit 2 ;;
   esac
   if [[ "$settings_tab" != "general" ]]; then
     output="${output%.png}-$settings_tab.png"
@@ -481,9 +484,13 @@ case "$MODE" in
     render_preview en dark claude signin
     render_preview zh-Hans dark antigravity signin
     render_preview zh-Hans light claude cache-failure
+    render_preview zh-Hans light codex expired
+    render_preview en dark antigravity expired
+    render_preview zh-Hans light claude expired
     render_settings en light codex general
     renderer="$BUILD_ROOT/qa/RenderDesignPreview.app/Contents/MacOS/RenderDesignPreview"
-    "$renderer" "$BUILD_ROOT/qa/settings-zh-Hans-dark-manual.png" --settings --manual --dark -AppleLanguages "(zh-Hans)"
+    "$renderer" "$BUILD_ROOT/qa/settings-zh-Hans-dark-manual.png" --settings --tab=sources --manual --dark -AppleLanguages "(zh-Hans)"
+    "$renderer" "$BUILD_ROOT/qa/history-zh-Hans-light.png" --history -AppleLanguages "(zh-Hans)"
     render_token_themes "$renderer" en "$BUILD_ROOT/qa"
     ;;
   --render-token-themes)
@@ -517,7 +524,7 @@ case "$MODE" in
     package_release
     ;;
   *)
-    echo "usage: $0 [run|--debug|--logs|--telemetry|--verify|--preview [panel|settings|history] [general|menuBar|providers|features|about] [system|light|dark]|--render-ci|--render-token-themes [en|zh-Hans] [output]|--render-preview [en|zh-Hans] [light|dark] [codex|antigravity|claude] [standard|sparse|recent|waiting|stale|single|weekly|inactive|expired|signin|timeout|cache-failure]|--render-settings [en|zh-Hans] [light|dark] [codex|antigravity|claude] [general|menuBar|providers|features|about]|--package-release]" >&2
+    echo "usage: $0 [run|--debug|--logs|--telemetry|--verify|--preview [panel|settings|history] [general|sources|alerts|about] [system|light|dark]|--render-ci|--render-token-themes [en|zh-Hans] [output]|--render-preview [en|zh-Hans] [light|dark] [codex|antigravity|claude] [standard|sparse|expanded|recent|waiting|stale|single|weekly|inactive|expired|signin|timeout|cache-failure]|--render-settings [en|zh-Hans] [light|dark] [codex|antigravity|claude] [general|sources|alerts|about]|--package-release]" >&2
     exit 2
     ;;
 esac

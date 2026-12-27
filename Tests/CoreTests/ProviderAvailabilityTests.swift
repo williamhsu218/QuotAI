@@ -38,7 +38,7 @@ func visibilityRequiresBoth() {
     let all = ProviderAvailability(
         antigravityEnabled: true, antigravityInstalled: true,
         claudeCodeEnabled: true, claudeCodeInstalled: true)
-    #expect(all.visibleProviders == [.codex, .antigravity, .claudeCode])
+    #expect(all.visibleProviders == [.codex, .claudeCode, .antigravity])
     #expect(all.showsAntigravity && all.showsClaudeCode)
 }
 

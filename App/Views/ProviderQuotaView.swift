@@ -3,27 +3,31 @@ import SwiftUI
 /// The default presentation for any future registered adapter.
 struct ProviderQuotaView: View {
     let plugin: any QuotaProviderPlugin
+    var now = Date()
 
     var body: some View {
-        if let snapshot = plugin.snapshot(at: Date()) {
-            VStack(alignment: .leading, spacing: AppTheme.Spacing.small) {
+        if let snapshot = plugin.displaySnapshot(at: now) {
+            VStack(alignment: .leading, spacing: AppTheme.Spacing.medium) {
                 ForEach(snapshot.groups) { group in
-                    if !group.name.isEmpty { Text(group.name).font(.headline) }
-                    ForEach(group.quotas, id: \.kind) { quota in
-                        QuotaRowView(quota: quota, compact: true, isExpired: quota.isExpired(at: Date()))
-                    }
-                    if let message = group.statusMessage {
-                        Text(message).font(.caption).foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: AppTheme.Spacing.small) {
+                        if !group.name.isEmpty {
+                            Text(group.name).font(.system(size: AppTheme.TypeSize.caption, weight: .medium))
+                        }
+                        QuotaMeterColumns(
+                            meters: group.quotas.map { QuotaMeter($0, expiryReference: now) },
+                            isMuted: snapshot.isHistorical, now: now)
+                        if let message = group.statusMessage {
+                            Text(message).font(.system(size: AppTheme.TypeSize.small))
+                                .foregroundStyle(AppTheme.secondaryText)
+                        }
                     }
                 }
             }
-            .padding(AppTheme.Spacing.compact)
-            .appCardSurface(cornerRadius: 10)
         } else {
             QuotaEmptyState(
                 isLoading: plugin.store.isLoading,
                 title: L10n.text("empty.failed", fallback: "Quota unavailable"),
-                detail: plugin.store.statusMessage(at: Date())
+                detail: plugin.store.statusMessage(at: now)
             ) {
                 Task { await plugin.store.userRefresh() }
             }

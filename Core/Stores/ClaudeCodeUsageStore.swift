@@ -115,9 +115,7 @@ final class ClaudeCodeUsageStore: QuotaProviderStore {
         if snapshot.displayableQuotas(at: now).isEmpty {
             return L10n.text("claude.query.reset_passed", fallback: "Reset time passed · refresh usage")
         }
-        return isHistorical(at: now)
-            ? L10n.text("claude.query.historical", fallback: "Previous query · refresh to update")
-            : L10n.text("claude.query.completed", fallback: "Claude usage updated")
+        return DisplayDateFormatter.updatedText(for: snapshot.lastCallbackAt, now: now)
     }
     func reloadInstallation() {
         guard !previewMode else { return }

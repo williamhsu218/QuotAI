@@ -18,6 +18,31 @@ private func featureSample(
 struct QuotaFeaturePolicyTests {
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
 
+    @Test("Resets leave the panel at expiry without erasing credits that lack details")
+    func expiredCredits() {
+        let credits = [now, now.addingTimeInterval(120)].map {
+            ResetCredit(grantedAt: now.addingTimeInterval(-1000), expiresAt: $0, status: "available")
+        }
+        let snapshot = UsageSnapshot(
+            fetchedAt: now, fiveHour: nil, sevenDay: nil,
+            availableResetCount: 3, resetCredits: credits)
+        #expect(snapshot.displayableResetCredits(at: now.addingTimeInterval(-1)).count == 3)
+        #expect(snapshot.displayableResetCredits(at: now).count == 2)
+        #expect(snapshot.displayableResetCredits(at: now).dates == [credits[1]])
+        #expect(snapshot.displayableResetCredits(at: now.addingTimeInterval(120)).count == 1)
+    }
+
+    @Test("An expired zero no longer marks the Antigravity group as exhausted")
+    func expiredGroup() {
+        let group = AntigravityQuotaGroup(
+            id: "3p", displayName: "Claude",
+            fiveHour: .init(kind: .fiveHour, remainingPercent: 0, resetsAt: now),
+            sevenDay: .init(kind: .sevenDay, remainingPercent: 28, resetsAt: now.addingTimeInterval(3600)),
+            isExhausted: true)
+        #expect(group.isExhausted(at: now.addingTimeInterval(-1)))
+        #expect(!group.isExhausted(at: now))
+    }
+
     @Test("Startup is a baseline; low-quota crossings notify once until meaningful recovery")
     func lowNotifications() {
         var policy = QuotaNotificationPolicy()
@@ -72,16 +97,21 @@ struct QuotaFeaturePolicyTests {
         defer { directory.remove() }
         let url = directory.file("insights/history.json")
         let ledger = QuotaHistoryLedger(url: url)
-        _ = try await ledger.record([featureSample(50, at: now)], at: now)
-        let values = try await ledger.record(
-            [featureSample(40, at: now.addingTimeInterval(5))], at: now.addingTimeInterval(5))
+        try await ledger.record([featureSample(50, at: now)], at: now)
+        try await ledger.record([featureSample(40, at: now.addingTimeInterval(5))], at: now.addingTimeInterval(5))
+        let values = try await ledger.load(at: now.addingTimeInterval(5))
         #expect(values.count == 1 && values.first?.remainingPercent == 40)
         let reloaded = try await QuotaHistoryLedger(url: url).load(at: now.addingTimeInterval(5))
         #expect(reloaded == values)
-        let permissions = try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? Int
-        #expect(permissions == 0o600)
+        let folder = url.deletingLastPathComponent()
+        let files = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+        #expect(!files.isEmpty)
+        for file in files {
+            let path = folder.appendingPathComponent(file).path
+            #expect(try FileManager.default.attributesOfItem(atPath: path)[.posixPermissions] as? Int == 0o600)
+        }
         try await ledger.clear()
-        #expect(!FileManager.default.fileExists(atPath: url.path))
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).isEmpty)
         #expect(try await ledger.load(at: now).isEmpty)
     }
 
@@ -92,17 +122,114 @@ struct QuotaFeaturePolicyTests {
         let ledger = QuotaHistoryLedger(url: directory.file("history.json"), maximumSamples: 2, retention: 180)
         for offset in [0, 60, 120] {
             let date = now.addingTimeInterval(Double(offset))
-            _ = try await ledger.record([featureSample(50, at: date)], at: date)
+            try await ledger.record([featureSample(50, at: date)], at: date)
         }
         #expect(try await ledger.load(at: now.addingTimeInterval(120)).count == 2)
         let date = now.addingTimeInterval(180)
-        let skipped = try await ledger.record(
+        try await ledger.record(
             [
                 featureSample(50, at: date, reset: date.addingTimeInterval(-1)),
                 featureSample(50, at: date, historical: true)
             ], at: date)
-        #expect(skipped.count == 2)
+        #expect(try await ledger.load(at: now.addingTimeInterval(120)).count == 2)
         #expect(try await ledger.load(at: now.addingTimeInterval(400)).isEmpty)
+    }
+
+    @Test("New history is appended to a journal, which is merged into the earlier file and survives a cut-off line")
+    func historyJournal() async throws {
+        let directory = try TemporaryDirectory()
+        defer { directory.remove() }
+        let url = directory.file("history.json")
+        let journal = directory.file("history.journal")
+        let date = { (minute: Int) in now.addingTimeInterval(Double(minute) * 60) }
+        // The main file is the format that earlier versions wrote.
+        let earlier = QuotaHistoryPoint(
+            provider: .codex, providerName: "Codex", groupID: "default", groupName: "", window: .fiveHour,
+            timestamp: date(0), remainingPercent: 90, resetsAt: nil)
+        try PrivateJSONFile.write([earlier], to: url)
+        let original = try Data(contentsOf: url)
+
+        let ledger = QuotaHistoryLedger(url: url)
+        try await ledger.record([featureSample(80, at: date(1))], at: date(1))
+        try await ledger.record([featureSample(80, at: date(1))], at: date(1))
+        #expect(try Data(contentsOf: url) == original)
+        #expect(try Data(contentsOf: journal).split(separator: 0x0A).count == 1)
+
+        let handle = try FileHandle(forWritingTo: journal)
+        try handle.seekToEnd()
+        try handle.write(contentsOf: Data(#"{"provider":"co"#.utf8))
+        try handle.close()
+        let restarted = QuotaHistoryLedger(url: url)
+        try await restarted.record([featureSample(70, at: date(2))], at: date(2))
+        #expect(try await restarted.load(at: date(2)).map(\.remainingPercent) == [90, 80, 70])
+
+        for minute in 3...600 { try await restarted.record([featureSample(60, at: date(minute))], at: date(minute)) }
+        #expect(try Data(contentsOf: journal).split(separator: 0x0A).count < 200)
+        #expect(try await restarted.load(at: date(600)).count == 601)
+    }
+
+    @Test("A complete final entry without a line break is preserved on the next append")
+    func finalLineWithoutNewline() throws {
+        let directory = try TemporaryDirectory()
+        defer { directory.remove() }
+        let url = directory.file("history.journal")
+        try Data("41".utf8).write(to: url)
+        try PrivateJSONFile.appendLines([42], to: url)
+        #expect(try PrivateJSONFile.readLines(Int.self, from: url) == [41, 42])
+    }
+
+    @Test("The visible history follows updates, ignores duplicates and reloads after closing")
+    func visibleHistory() async throws {
+        let directory = try TemporaryDirectory()
+        defer { directory.remove() }
+        let url = directory.file("history.json")
+        let ledger = QuotaHistoryLedger(url: url, maximumSamples: 3)
+        let date = { (s: Double) in now.addingTimeInterval(s) }
+        #expect(try await ledger.load(at: now).isEmpty)
+        for seconds in [0.0, 12, 60, 120, 180] {
+            let sample = featureSample(Int(seconds / 2), at: date(seconds))
+            #expect(try await ledger.record([sample], at: date(seconds)))
+            #expect(try await !ledger.record([sample], at: date(seconds)))
+            let live = try await ledger.load(at: date(seconds))
+            #expect(try await QuotaHistoryLedger(url: url, maximumSamples: 3).load(at: date(seconds)) == live)
+        }
+        #expect(try await !ledger.record([featureSample(10, at: date(179))], at: date(180)))
+        #expect(try await ledger.load(at: date(180)).map(\.remainingPercent) == [30, 60, 90])
+        await ledger.release()
+        try await QuotaHistoryLedger(url: url).clear()
+        #expect(try await ledger.load(at: date(180)).isEmpty)
+    }
+
+    @Test("The journal refuses oversized writes and symbolic links")
+    func journalSafety() throws {
+        let directory = try TemporaryDirectory()
+        defer { directory.remove() }
+        let url = directory.file("history.journal")
+        let link = directory.file("other.journal")
+        try PrivateJSONFile.appendLines([123], to: url, maximumBytes: 4)
+        #expect(throws: CocoaError.self) { try PrivateJSONFile.appendLines([4], to: url, maximumBytes: 4) }
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: url)
+        #expect(throws: CocoaError.self) { try PrivateJSONFile.appendLines([4], to: link) }
+        #expect(throws: CocoaError.self) { try PrivateJSONFile.readLines(Int.self, from: link) }
+        let alias = directory.file("alias")
+        try FileManager.default.linkItem(at: url, to: alias)
+        #expect(throws: CocoaError.self) { try PrivateJSONFile.appendLines([5], to: alias) }
+        #expect(try PrivateJSONFile.readLines(Int.self, from: url) == [123])
+    }
+
+    @Test("Previously compacted samples are not written again when opening the history")
+    func recentCompactedHistory() async throws {
+        let directory = try TemporaryDirectory()
+        defer { directory.remove() }
+        let url = directory.file("history.json")
+        let earlier = QuotaHistoryPoint(
+            provider: .codex, providerName: "Codex", groupID: "default", groupName: "", window: .fiveHour,
+            timestamp: now, remainingPercent: 45, resetsAt: nil)
+        try PrivateJSONFile.write([earlier], to: url)
+        let ledger = QuotaHistoryLedger(url: url)
+        #expect(try await ledger.load(at: now) == [earlier])
+        #expect(try await !ledger.record([featureSample(45, at: now)], at: now))
+        #expect(!FileManager.default.fileExists(atPath: directory.file("history.journal").path))
     }
 
     @Test("Widget values disappear at reset and old samples are explicitly stale")

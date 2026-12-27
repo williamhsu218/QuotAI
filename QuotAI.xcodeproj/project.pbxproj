@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		F2A429617F2B4F9E8AF01AA2 /* LocalTokenUsageReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2A429617F2B4F9E8AF01AA1 /* LocalTokenUsageReader.swift */; };
+		F2A429617F2B4F9E8AF01AB2 /* SessionLogFinder.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2A429617F2B4F9E8AF01AB1 /* SessionLogFinder.swift */; };
 		980000000000000000000003 = {isa = PBXBuildFile; fileRef = 980000000000000000000004; };
 		980000000000000000000001 = {isa = PBXBuildFile; fileRef = 980000000000000000000002; };
 		970000000000000000000001 = {isa = PBXBuildFile; fileRef = 970000000000000000000002; };
@@ -27,9 +28,12 @@
 		400000000000000000000006 /* CodexBinaryLocator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000006 /* CodexBinaryLocator.swift */; };
 		400000000000000000000007 /* CodexAppServerClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000007 /* CodexAppServerClient.swift */; };
 		400000000000000000000008 /* UsageStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000008 /* UsageStore.swift */; };
+		4A4F79B66BCEF96DB483A0BC /* AppTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000009 /* AppTheme.swift */; };
+		AC85B6A208D6D99ADD3C4D3B /* DateFormatting.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90000000000000000000000A /* DateFormatting.swift */; };
 		400000000000000000000009 /* AppTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000009 /* AppTheme.swift */; };
 		40000000000000000000000A /* DateFormatting.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90000000000000000000000A /* DateFormatting.swift */; };
-		40000000000000000000000B /* QuotaRowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90000000000000000000000B /* QuotaRowView.swift */; };
+		F2A429617F2B4F9E8AF01AC1 /* ProviderRowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2A429617F2B4F9E8AF01AC2 /* ProviderRowView.swift */; };
+		40000000000000000000000B /* QuotaMeterView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90000000000000000000000B /* QuotaMeterView.swift */; };
 		40000000000000000000000C /* ResetCreditsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90000000000000000000000C /* ResetCreditsView.swift */; };
 		40000000000000000000000D /* MenuBarPanelView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90000000000000000000000D /* MenuBarPanelView.swift */; };
 		40000000000000000000000E /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90000000000000000000000E /* SettingsView.swift */; };
@@ -70,6 +74,7 @@
 		65A4546127CD04FDCF36A652 /* QuotaHistoryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9FBAECB0AB0A6BA8EAE7D8E5; };
 		C10D20C4818D878988EBFC3B /* PrivateJSONFile.swift in Sources */ = {isa = PBXBuildFile; fileRef = F549A3ABD3354299E8A95215; };
 		9BC70110182D3047E8841DDD /* QuotaHistoryLedger.swift in Sources */ = {isa = PBXBuildFile; fileRef = 148D2B9CD16950388FB250AA; };
+		F2A429617F2B4F9E8AF01AD1 /* QuotaHistoryChart.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2A429617F2B4F9E8AF01AD2 /* QuotaHistoryChart.swift */; };
 		997252D3661DDB7C221B3FDD /* QuotaNotificationPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = A606F2E136C374ACBC62530E; };
 		7860378B4FE03DBA2A84253D /* ProviderQuotaSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3DDD1743302E5F5B67AFD8F; };
 		1754383D90B8B6A9C3FAFA87 /* QuotaProviderRegistry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 93A6C2E13CBBE889EB6C53DE; };
@@ -96,9 +101,10 @@
 
 /* Begin PBXFileReference section */
 		F2A429617F2B4F9E8AF01AA1 /* LocalTokenUsageReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalTokenUsageReader.swift; sourceTree = "<group>"; };
+		F2A429617F2B4F9E8AF01AB1 /* SessionLogFinder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionLogFinder.swift; sourceTree = "<group>"; };
 		980000000000000000000004 /* QuotaProviderStores.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuotaProviderStores.swift; sourceTree = "<group>"; };
 		980000000000000000000002 /* PreferenceKeys.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreferenceKeys.swift; sourceTree = "<group>"; };
-		970000000000000000000002 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PickerSelectionBackground.swift; sourceTree = "<group>"; };
+		970000000000000000000002 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SourceSettingsView.swift; sourceTree = "<group>"; };
 		960000000000000000000004 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuotaRefreshScheduler.swift; sourceTree = "<group>"; };
 		960000000000000000000002 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProcessIO.swift; sourceTree = "<group>"; };
 		950000000000000000000001 /* AntigravityModelAccess.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AntigravityModelAccess.swift; sourceTree = "<group>"; };
@@ -117,7 +123,8 @@
 		900000000000000000000008 /* UsageStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsageStore.swift; sourceTree = "<group>"; };
 		900000000000000000000009 /* AppTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppTheme.swift; sourceTree = "<group>"; };
 		90000000000000000000000A /* DateFormatting.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DateFormatting.swift; sourceTree = "<group>"; };
-		90000000000000000000000B /* QuotaRowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuotaRowView.swift; sourceTree = "<group>"; };
+		F2A429617F2B4F9E8AF01AC2 /* ProviderRowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProviderRowView.swift; sourceTree = "<group>"; };
+		90000000000000000000000B /* QuotaMeterView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuotaMeterView.swift; sourceTree = "<group>"; };
 		90000000000000000000000C /* ResetCreditsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ResetCreditsView.swift; sourceTree = "<group>"; };
 		90000000000000000000000D /* MenuBarPanelView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarPanelView.swift; sourceTree = "<group>"; };
 		90000000000000000000000E /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
@@ -161,6 +168,7 @@
 		9FBAECB0AB0A6BA8EAE7D8E5 /* QuotaHistoryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "QuotaHistoryView.swift"; sourceTree = "<group>"; };
 		F549A3ABD3354299E8A95215 /* PrivateJSONFile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PrivateJSONFile.swift"; sourceTree = "<group>"; };
 		148D2B9CD16950388FB250AA /* QuotaHistoryLedger.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "QuotaHistoryLedger.swift"; sourceTree = "<group>"; };
+		F2A429617F2B4F9E8AF01AD2 /* QuotaHistoryChart.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuotaHistoryChart.swift; sourceTree = "<group>"; };
 		A606F2E136C374ACBC62530E /* QuotaNotificationPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "QuotaNotificationPolicy.swift"; sourceTree = "<group>"; };
 		D3DDD1743302E5F5B67AFD8F /* ProviderQuotaSnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ProviderQuotaSnapshot.swift"; sourceTree = "<group>"; };
 		93A6C2E13CBBE889EB6C53DE /* QuotaProviderRegistry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "QuotaProviderRegistry.swift"; sourceTree = "<group>"; };
@@ -207,7 +215,7 @@
 			path = App;
 			sourceTree = "<group>";
 		};
-		800000000000000000000003 /* Services */ = {isa = PBXGroup; children = (F2A429617F2B4F9E8AF01AA1, 940000000000000000000002, 920000000000000000000003, 900000000000000000000006, 900000000000000000000007, 900000000000000000000020, ); path = Services; sourceTree = "<group>"; };
+		800000000000000000000003 /* Services */ = {isa = PBXGroup; children = (F2A429617F2B4F9E8AF01AA1, F2A429617F2B4F9E8AF01AB1, 940000000000000000000002, 920000000000000000000003, 900000000000000000000006, 900000000000000000000007, 900000000000000000000020, ); path = Services; sourceTree = "<group>"; };
 		800000000000000000000004 /* Stores */ = {isa = PBXGroup; children = (980000000000000000000004, 930000000000000000000003, 920000000000000000000005, 900000000000000000000008, 900000000000000000000021, 90000000000000000000001D,
 				93A6C2E13CBBE889EB6C53DE /* QuotaProviderRegistry.swift */,
 			); path = Stores; sourceTree = "<group>"; };
@@ -227,7 +235,7 @@
 				0D0D27F36523DFF1FE903318 /* WidgetExtensionRecovery.swift */,
 			); path = Support; sourceTree = "<group>"; };
 		800000000000000000000010 /* Support */ = {isa = PBXGroup; children = (90000000000000000000000A, ); path = Support; sourceTree = "<group>"; };
-		800000000000000000000006 /* Views */ = {isa = PBXGroup; children = (970000000000000000000002, 930000000000000000000004, 91000000000000000000000B, 91000000000000000000000A, 90000000000000000000000D, 900000000000000000000022, 90000000000000000000000B, 90000000000000000000000C, 900000000000000000000024, 90000000000000000000001E, 90000000000000000000000E, 90000000000000000000000F,
+		800000000000000000000006 /* Views */ = {isa = PBXGroup; children = (970000000000000000000002, 930000000000000000000004, 91000000000000000000000B, 91000000000000000000000A, 90000000000000000000000D, 900000000000000000000022, 90000000000000000000000B, F2A429617F2B4F9E8AF01AC2, 90000000000000000000000C, 900000000000000000000024, 90000000000000000000001E, 90000000000000000000000E, 90000000000000000000000F,
 				732E65332DD64A42E93AD718 /* FeatureSettingsView.swift */,
 
 				053823D4BF2BDE0507E2928D /* ProviderQuotaView.swift */,
@@ -248,6 +256,7 @@
 				F549A3ABD3354299E8A95215 /* PrivateJSONFile.swift */,
 
 				148D2B9CD16950388FB250AA /* QuotaHistoryLedger.swift */,
+				F2A429617F2B4F9E8AF01AD2 /* QuotaHistoryChart.swift */,
 
 				A606F2E136C374ACBC62530E /* QuotaNotificationPolicy.swift */,
 			); path = "Features"; sourceTree = "<group>"; };
@@ -366,6 +375,7 @@
 				400000000000000000000004,
 				400000000000000000000005,
 				F2A429617F2B4F9E8AF01AA2 /* LocalTokenUsageReader.swift in Sources */,
+				F2A429617F2B4F9E8AF01AB2 /* SessionLogFinder.swift in Sources */,
 				400000000000000000000006,
 				400000000000000000000007,
 				40000000000000000000001E,
@@ -375,6 +385,7 @@
 				400000000000000000000009,
 				40000000000000000000000A,
 				40000000000000000000000B,
+				F2A429617F2B4F9E8AF01AC1 /* ProviderRowView.swift in Sources */,
 				40000000000000000000000C,
 				40000000000000000000000D,
 				400000000000000000000020,
@@ -414,6 +425,7 @@
 				C10D20C4818D878988EBFC3B /* PrivateJSONFile.swift in Sources */,
 
 				9BC70110182D3047E8841DDD /* QuotaHistoryLedger.swift in Sources */,
+				F2A429617F2B4F9E8AF01AD1 /* QuotaHistoryChart.swift in Sources */,
 
 				997252D3661DDB7C221B3FDD /* QuotaNotificationPolicy.swift in Sources */,
 
@@ -431,7 +443,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		1B8FA4189FD26B93781E2C2A = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (540309AA02482BAAD0F56681, BD78E0E6A9BE21582514BD81, B958B90F55F633F7D924BB19, 2A0CCF84C1F88043DC09D791,  830178F7D09D8CC6FBED64C1,  B968BB49CE6018FBE6ADC738, ); runOnlyForDeploymentPostprocessing = 0; };
+		1B8FA4189FD26B93781E2C2A = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (540309AA02482BAAD0F56681, BD78E0E6A9BE21582514BD81, B958B90F55F633F7D924BB19, 2A0CCF84C1F88043DC09D791,  830178F7D09D8CC6FBED64C1,  B968BB49CE6018FBE6ADC738, 4A4F79B66BCEF96DB483A0BC /* AppTheme.swift in Sources */, AC85B6A208D6D99ADD3C4D3B /* DateFormatting.swift in Sources */, ); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXSourcesBuildPhase section */
 
 /* Begin XCBuildConfiguration section */
@@ -443,7 +455,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 81;
+				CURRENT_PROJECT_VERSION = 82;
 				ENABLE_APP_SANDBOX = NO;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -454,7 +466,7 @@
 				QUOTAI_URL_SCHEME = quotai;
 				QUOTAI_DISPLAY_NAME = QuotAI;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
-				MARKETING_VERSION = 3.0.18;
+				MARKETING_VERSION = 3.0.19;
 				PRODUCT_BUNDLE_IDENTIFIER = "$(QUOTAI_APP_BUNDLE_ID)";
 				PRODUCT_NAME = QuotAI;
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -470,7 +482,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 81;
+				CURRENT_PROJECT_VERSION = 82;
 				ENABLE_APP_SANDBOX = NO;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -481,7 +493,7 @@
 				QUOTAI_URL_SCHEME = quotai;
 				QUOTAI_DISPLAY_NAME = QuotAI;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
-				MARKETING_VERSION = 3.0.18;
+				MARKETING_VERSION = 3.0.19;
 				PRODUCT_BUNDLE_IDENTIFIER = "$(QUOTAI_APP_BUNDLE_ID)";
 				PRODUCT_NAME = QuotAI;
 				SWIFT_COMPILATION_MODE = wholemodule;
@@ -492,8 +504,8 @@
 			};
 			name = Release;
 		};
-		FD1E3A6835A79AC90A34E596 = {isa = XCBuildConfiguration; buildSettings = {APPLICATION_EXTENSION_API_ONLY = "YES"; CODE_SIGN_STYLE = "Automatic"; CODE_SIGN_ENTITLEMENTS = "Widgets/QuotAIWidget.entitlements"; CURRENT_PROJECT_VERSION = "81"; ENABLE_APP_SANDBOX = "YES"; ENABLE_HARDENED_RUNTIME = "YES"; GENERATE_INFOPLIST_FILE = "NO"; INFOPLIST_FILE = "Widgets/Info.plist"; MACOSX_DEPLOYMENT_TARGET = "14.0"; MARKETING_VERSION = "3.0.18"; PRODUCT_BUNDLE_IDENTIFIER = "$(QUOTAI_APP_BUNDLE_ID).QuotaWidget"; PRODUCT_NAME = "QuotAIWidget"; SKIP_INSTALL = "YES"; SWIFT_STRICT_CONCURRENCY = "complete"; SWIFT_VERSION = "6.0"; QUOTAI_APP_BUNDLE_ID = "com.willhsu.QuotAI"; QUOTAI_APP_GROUP = "$(DEVELOPMENT_TEAM).com.willhsu.QuotAI"; QUOTAI_URL_SCHEME = "quotai"; QUOTAI_DISPLAY_NAME = "QuotAI"; LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks @executable_path/../../../../Frameworks";}; name = Debug; };
-		60F7F9554FBBBA38AC8CE997 = {isa = XCBuildConfiguration; buildSettings = {APPLICATION_EXTENSION_API_ONLY = "YES"; CODE_SIGN_STYLE = "Automatic"; CODE_SIGN_ENTITLEMENTS = "Widgets/QuotAIWidget.entitlements"; CURRENT_PROJECT_VERSION = "81"; ENABLE_APP_SANDBOX = "YES"; ENABLE_HARDENED_RUNTIME = "YES"; GENERATE_INFOPLIST_FILE = "NO"; INFOPLIST_FILE = "Widgets/Info.plist"; MACOSX_DEPLOYMENT_TARGET = "14.0"; MARKETING_VERSION = "3.0.18"; PRODUCT_BUNDLE_IDENTIFIER = "$(QUOTAI_APP_BUNDLE_ID).QuotaWidget"; PRODUCT_NAME = "QuotAIWidget"; SKIP_INSTALL = "YES"; SWIFT_STRICT_CONCURRENCY = "complete"; SWIFT_VERSION = "6.0"; QUOTAI_APP_BUNDLE_ID = "com.willhsu.QuotAI"; QUOTAI_APP_GROUP = "$(DEVELOPMENT_TEAM).com.willhsu.QuotAI"; QUOTAI_URL_SCHEME = "quotai"; QUOTAI_DISPLAY_NAME = "QuotAI"; LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks @executable_path/../../../../Frameworks";}; name = Release; };
+		FD1E3A6835A79AC90A34E596 = {isa = XCBuildConfiguration; buildSettings = {APPLICATION_EXTENSION_API_ONLY = "YES"; CODE_SIGN_STYLE = "Automatic"; CODE_SIGN_ENTITLEMENTS = "Widgets/QuotAIWidget.entitlements"; CURRENT_PROJECT_VERSION = "82"; ENABLE_APP_SANDBOX = "YES"; ENABLE_HARDENED_RUNTIME = "YES"; GENERATE_INFOPLIST_FILE = "NO"; INFOPLIST_FILE = "Widgets/Info.plist"; MACOSX_DEPLOYMENT_TARGET = "14.0"; MARKETING_VERSION = "3.0.19"; PRODUCT_BUNDLE_IDENTIFIER = "$(QUOTAI_APP_BUNDLE_ID).QuotaWidget"; PRODUCT_NAME = "QuotAIWidget"; SKIP_INSTALL = "YES"; SWIFT_STRICT_CONCURRENCY = "complete"; SWIFT_VERSION = "6.0"; QUOTAI_APP_BUNDLE_ID = "com.willhsu.QuotAI"; QUOTAI_APP_GROUP = "$(DEVELOPMENT_TEAM).com.willhsu.QuotAI"; QUOTAI_URL_SCHEME = "quotai"; QUOTAI_DISPLAY_NAME = "QuotAI"; LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks @executable_path/../../../../Frameworks";}; name = Debug; };
+		60F7F9554FBBBA38AC8CE997 = {isa = XCBuildConfiguration; buildSettings = {APPLICATION_EXTENSION_API_ONLY = "YES"; CODE_SIGN_STYLE = "Automatic"; CODE_SIGN_ENTITLEMENTS = "Widgets/QuotAIWidget.entitlements"; CURRENT_PROJECT_VERSION = "82"; ENABLE_APP_SANDBOX = "YES"; ENABLE_HARDENED_RUNTIME = "YES"; GENERATE_INFOPLIST_FILE = "NO"; INFOPLIST_FILE = "Widgets/Info.plist"; MACOSX_DEPLOYMENT_TARGET = "14.0"; MARKETING_VERSION = "3.0.19"; PRODUCT_BUNDLE_IDENTIFIER = "$(QUOTAI_APP_BUNDLE_ID).QuotaWidget"; PRODUCT_NAME = "QuotAIWidget"; SKIP_INSTALL = "YES"; SWIFT_STRICT_CONCURRENCY = "complete"; SWIFT_VERSION = "6.0"; QUOTAI_APP_BUNDLE_ID = "com.willhsu.QuotAI"; QUOTAI_APP_GROUP = "$(DEVELOPMENT_TEAM).com.willhsu.QuotAI"; QUOTAI_URL_SCHEME = "quotai"; QUOTAI_DISPLAY_NAME = "QuotAI"; LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks @executable_path/../../../../Frameworks";}; name = Release; };
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */

@@ -21,7 +21,9 @@ final class QuotAIAppModel {
     let claudeCode: ClaudeCodeUsageStore
     let registry: QuotaProviderRegistry
     let previewMode: Bool
+    /// Loaded only while the history window is open.
     private(set) var history: [QuotaHistoryPoint] = []
+    private(set) var isReadingHistory = false
     private(set) var historyError: String?
     private(set) var localTokenUsage: [QuotaProvider: LocalTokenUsageResult] = [:]
     private(set) var hasLocalTokenHistory = false
@@ -70,16 +72,8 @@ final class QuotAIAppModel {
         claudeCode: ClaudeCodeUsageStore? = nil, history: [QuotaHistoryPoint]? = nil
     ) -> QuotAIAppModel {
         let now = Date()
-        let base = UsageSnapshot.preview
-        let sample = UsageSnapshot(
-            fetchedAt: now,
-            fiveHour: .init(kind: .fiveHour, remainingPercent: 82, resetsAt: now.addingTimeInterval(3_600)),
-            sevenDay: .init(kind: .sevenDay, remainingPercent: 93, resetsAt: now.addingTimeInterval(3 * 86_400)),
-            subscriptionPlan: base.subscriptionPlan, availableResetCount: base.availableResetCount,
-            resetCredits: base.resetCredits, dailyUsageBuckets: base.dailyUsageBuckets,
-            tokenUsageSummary: base.tokenUsageSummary)
         let model = QuotAIAppModel(
-            codex: codex ?? UsageStore(previewMode: true, previewSnapshot: sample),
+            codex: codex ?? UsageStore(previewMode: true),
             antigravity: antigravity ?? AntigravityUsageStore(previewMode: true),
             claudeCode: claudeCode ?? ClaudeCodeUsageStore(previewMode: true), previewMode: true)
         model.previewHistory = history
@@ -183,6 +177,11 @@ final class QuotAIAppModel {
         if !started { process(registry.snapshots(at: Date()), display: registry.displaySnapshots(at: Date())) }
     }
 
+    func menuBarPreferencesDidChange() {
+        preferencesDidChange()
+        NotificationCenter.default.post(name: .menuBarQuotaPreferencesDidChange, object: nil)
+    }
+
     func setNotificationsEnabled(_ enabled: Bool) async {
         let allowed = enabled ? await notifications.requestPermission() : false
         defaults.set(allowed, forKey: DefaultsKey.quotaNotifications)
@@ -215,11 +214,24 @@ final class QuotAIAppModel {
             await previous?.value
             guard let self else { return }
             do {
+                self.isReadingHistory = true
+                defer { self.isReadingHistory = false }
                 self.history = try await self.ledger.load()
                 self.historyError = nil
             } catch {
                 self.historyError = L10n.text("history.read_failed", fallback: "Local history could not be read.")
             }
+        }
+    }
+
+    func releaseHistory() {
+        guard !previewMode else { return }
+        let previous = historyTask
+        historyTask = Task { [weak self] in
+            await previous?.value
+            guard let self, !self.historyWindow.isOpen else { return }
+            self.history = []
+            await self.ledger.release()
         }
     }
 
@@ -276,8 +288,9 @@ final class QuotAIAppModel {
                 await previous?.value
                 guard let self else { return }
                 do {
-                    self.history = try await self.ledger.record(snapshots)
-                    self.historyError = nil
+                    guard try await self.ledger.record(snapshots) else { return }
+                    if self.historyWindow.isOpen { self.history = try await self.ledger.load() }
+                    if self.historyError != nil { self.historyError = nil }
                 } catch {
                     self.historyError = L10n.text("history.write_failed", fallback: "Local history could not be saved.")
                 }
@@ -317,13 +330,16 @@ final class QuotAIAppModel {
         localTokenSyncTask?.cancel()
         localTokenSyncTask = nil
         guard !targets.isEmpty else { return }
-        localTokenSyncTask = Task { [weak self] in
+        // Archives usage before a conversation can be deleted. The panel reads
+        // the logs itself while it is open, so this can run rarely and yield.
+        localTokenSyncTask = Task(priority: .utility) { [weak self] in
             while !Task.isCancelled {
                 for provider in targets {
                     guard let self, self.started, !Task.isCancelled else { return }
                     await self.refreshLocalTokenUsage(for: provider)
                 }
-                do { try await Task.sleep(for: .seconds(300)) } catch { return }
+                let seconds = ProcessInfo.processInfo.isLowPowerModeEnabled ? 3_600 : 900
+                do { try await Task.sleep(for: .seconds(seconds), tolerance: .seconds(120)) } catch { return }
             }
         }
     }
@@ -341,7 +357,7 @@ final class QuotAIAppModel {
         guard seconds > 0, claudeCode.automaticRefreshAllowed else { return }
         automaticClaudeTask = Task { [weak self] in
             while !Task.isCancelled {
-                do { try await Task.sleep(for: .seconds(seconds)) } catch { return }
+                do { try await Task.sleep(for: .seconds(seconds), tolerance: .seconds(60)) } catch { return }
                 guard let self, self.started else { return }
                 await self.claudeCode.automaticRefresh()
             }

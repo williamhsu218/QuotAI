@@ -124,7 +124,6 @@ public struct MenuBarPresentation: Equatable, Sendable {
             isStale =
                 snapshot.source == .usageQuery
                 ? claudeCodeHistorical || snapshot.isHistorical(at: reference)
-                    || snapshot.orderedReports.contains { $0.isExpired(at: reference) }
                 : snapshot.lastCallbackAt > reference
                     || snapshot.orderedReports.contains { !($0.isDisplayable(at: reference)) }
         } else if let now, let fetchedAt, let limit = staleAfter[effectiveProvider],

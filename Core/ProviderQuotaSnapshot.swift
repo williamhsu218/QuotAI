@@ -39,6 +39,17 @@ public struct ProviderQuotaSnapshot: Codable, Equatable, Sendable {
         self.isQuerySnapshot = isQuerySnapshot
     }
 
+    /// The group closest to running out, for places that show a single group.
+    /// Windows whose reset time has passed do not count. Nil keeps every window.
+    public func lowestGroup(at now: Date?) -> ProviderQuotaGroup? {
+        func lowest(_ group: ProviderQuotaGroup) -> Int? {
+            group.quotas.filter { quota in now.map { !quota.isExpired(at: $0) } ?? true }
+                .map(\.remainingPercent).min()
+        }
+        let ranked = groups.compactMap { group in lowest(group).map { (group: group, percent: $0) } }
+        return ranked.min { $0.percent < $1.percent }?.group ?? groups.first { !$0.quotas.isEmpty }
+    }
+
     public func group(id: String?) -> ProviderQuotaGroup? {
         groups.first { $0.id == id } ?? groups.first { $0.id == "gemini" } ?? groups.first
     }

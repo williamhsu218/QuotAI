@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import WidgetKit
 
+/// Small: one provider, number first. Medium: up to three providers to compare.
 struct WidgetQuotaContent: View {
     let snapshot: SharedWidgetSnapshot
     let date: Date
@@ -13,134 +14,242 @@ struct WidgetQuotaContent: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text("QuotAI").font(.caption.weight(.semibold))
-                Spacer()
-                if snapshot.generatedAt != .distantPast {
-                    Text(snapshot.generatedAt, style: .time).font(.caption2).foregroundStyle(.secondary)
-                }
-            }
-            if providers.isEmpty {
-                Spacer()
-                Text(
-                    selectionID == nil
-                        ? L10n.text("widget.empty", fallback: "Open QuotAI and enable widget sharing.")
-                        : L10n.text(
-                            "widget.selection_unavailable",
-                            fallback: "Selected quota unavailable. Refresh QuotAI or edit this widget.")
-                )
-                .font(.caption).foregroundStyle(.secondary)
-                Spacer()
+        if let first = providers.first {
+            if compact || (selectionID != nil && providers.count == 1) {
+                WidgetSingleProvider(provider: first, date: date, showsBothLarge: !compact)
             } else {
-                GeometryReader { geometry in
-                    let diameter = max(
-                        40,
-                        min(
-                            compact ? 88 : 76, geometry.size.height - 40,
-                            (geometry.size.width - Double(providers.count - 1) * 8) / Double(providers.count) - 8))
-                    HStack(alignment: .top, spacing: 8) {
-                        ForEach(providers) { provider in
-                            WidgetProviderRings(provider: provider, date: date, diameter: diameter)
-                                .frame(maxWidth: .infinity)
-                        }
-                    }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-                }
-            }
-        }
-    }
-}
-
-private struct WidgetProviderRings: View {
-    let provider: WidgetProviderQuota
-    let date: Date
-    let diameter: Double
-
-    var body: some View {
-        VStack(spacing: 4) {
-            ZStack {
-                ring(provider.sevenDay, width: 5).frame(width: diameter, height: diameter)
-                ring(provider.fiveHour, width: 4).frame(width: diameter * 0.71, height: diameter * 0.71)
-                logo.frame(width: diameter * 0.29, height: diameter * 0.29).accessibilityHidden(true)
-            }.frame(width: diameter, height: diameter)
-            VStack(spacing: 2) {
-                Text(provider.name).font(.system(size: 10, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
-                Text(provider.detail ?? " ").font(.system(size: 9)).foregroundStyle(.secondary).lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                HStack(spacing: 6) {
-                    metric("7d", provider.sevenDay)
-                    metric("5h", provider.fiveHour)
-                }.font(.system(size: 9, weight: .medium, design: .rounded)).monospacedDigit()
-            }
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(
-            [provider.name, provider.detail, spoken("7d", provider.sevenDay), spoken("5h", provider.fiveHour)]
-                .compactMap { $0 }.joined(separator: ", "))
-    }
-
-    private func ring(_ row: WidgetQuotaRow?, width: Double) -> some View {
-        let available = row?.displayable(at: date) == true
-        return ZStack {
-            Circle().stroke(
-                .secondary.opacity(available ? 0.16 : 0.12),
-                style: StrokeStyle(lineWidth: width, dash: available ? [] : [2, 3]))
-            if let row, available, row.remainingPercent > 0 {
-                Circle().trim(from: 0, to: Double(row.remainingPercent) / 100)
-                    .stroke(color(row), style: StrokeStyle(lineWidth: width, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var logo: some View {
-        if let image = WidgetProviderMarks.image(for: provider.providerID) {
-            let isMonochrome = WidgetProviderMarks.monochromeProviders.contains(provider.providerID)
-            let mark = Image(nsImage: image).renderingMode(isMonochrome ? .template : .original)
-                .resizable().interpolation(.high)
-            if #available(macOS 15.0, *) {
-                mark.widgetAccentedRenderingMode(isMonochrome ? nil : .fullColor)
-                    .scaledToFit().foregroundStyle(.primary)
-            } else {
-                mark.scaledToFit().foregroundStyle(.primary)
+                WidgetProviderTable(providers: providers, date: date)
             }
         } else {
-            Image(systemName: "sparkles").resizable().scaledToFit().foregroundStyle(.primary)
+            Text(
+                selectionID == nil
+                    ? L10n.text("widget.empty", fallback: "Open QuotAI and turn on the desktop widget in Settings.")
+                    : L10n.text(
+                        "widget.selection_unavailable",
+                        fallback: "Selected quota unavailable. Refresh QuotAI or edit this widget.")
+            )
+            .font(.system(size: AppTheme.TypeSize.caption))
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         }
-    }
-
-    private func metric(_ window: String, _ row: WidgetQuotaRow?) -> some View {
-        HStack(spacing: 2) {
-            Text(window).foregroundStyle(.secondary)
-            Text(value(row)).foregroundStyle(color(row))
-        }
-    }
-
-    private func value(_ row: WidgetQuotaRow?) -> String {
-        guard let row, row.displayable(at: date) else { return "--" }
-        return "\(row.remainingPercent)%"
-    }
-
-    private func spoken(_ window: String, _ row: WidgetQuotaRow?) -> String {
-        let historical =
-            row?.isStale(at: date) == true
-            ? L10n.text("widget.historical", fallback: "Previous query") : ""
-        return [window, value(row), historical].filter { !$0.isEmpty }.joined(separator: " ")
-    }
-
-    private func color(_ row: WidgetQuotaRow?) -> Color {
-        guard let row, row.displayable(at: date), !row.isStale(at: date) else { return .secondary }
-        return row.remainingPercent < 20 ? .red : row.remainingPercent < 50 ? .orange : .green
     }
 }
 
-@MainActor
-private enum WidgetProviderMarks {
-    /// Marks drawn as templates so they follow the widget's text color.
-    static let monochromeProviders: Set<String> = ["codex", "antigravity"]
+private struct WidgetSingleProvider: View {
+    let provider: WidgetProviderQuota
+    let date: Date
+    /// The medium size has room for two large numbers.
+    let showsBothLarge: Bool
 
-    static let images: [String: NSImage] = {
+    var body: some View {
+        let windows = [
+            provider.fiveHour.map { WidgetWindow(row: $0, date: date) },
+            provider.sevenDay.map { WidgetWindow(row: $0, date: date) }
+        ].compactMap { $0 }
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 6) {
+                WidgetProviderMark(providerID: provider.providerID, size: 15)
+                Text(provider.name).font(.system(size: 13, weight: .semibold))
+                if let detail = provider.detail, showsBothLarge {
+                    Text(detail).font(.system(size: 12)).foregroundStyle(.secondary)
+                }
+            }
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            Spacer(minLength: 4)
+            if showsBothLarge {
+                HStack(alignment: .top, spacing: 20) {
+                    ForEach(windows) { large($0, detail: nil) }
+                }
+            } else if let first = windows.first {
+                large(first, detail: provider.detail)
+                if windows.count > 1 {
+                    Spacer(minLength: 4)
+                    HStack {
+                        Text(windows[1].title).foregroundStyle(.secondary)
+                        Spacer()
+                        Text(windows[1].percentText).fontWeight(.semibold).foregroundStyle(windows[1].textColor)
+                    }
+                    .font(.system(size: 12))
+                    .monospacedDigit()
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(
+            ([provider.name, provider.detail].compactMap { $0 } + windows.map(\.spokenText)).joined(separator: ", "))
+    }
+
+    private func large(_ window: WidgetWindow, detail: String?) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text([window.title, detail].compactMap { $0 }.joined(separator: " · "))
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+            HStack(alignment: .firstTextBaseline, spacing: 1) {
+                Text(window.isKnown ? "\(window.row.remainingPercent)" : "--")
+                    .font(.system(size: 32, weight: .semibold, design: .rounded))
+                if window.isKnown {
+                    Text(verbatim: "%").font(.system(size: 16, weight: .semibold, design: .rounded)).opacity(0.75)
+                }
+            }
+            .monospacedDigit()
+            .foregroundStyle(window.textColor)
+            WidgetQuotaBar(window: window, height: 6).padding(.top, 1)
+            Text(window.note)
+                .font(.system(size: 11))
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+                .minimumScaleFactor(0.8)
+                .padding(.top, 5)
+        }
+        .lineLimit(1)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+private struct WidgetProviderTable: View {
+    let providers: [WidgetProviderQuota]
+    let date: Date
+
+    private static let columnWidth: CGFloat = 72
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 14) {
+                Spacer()
+                ForEach(
+                    [
+                        L10n.text("quota.five_hour", fallback: "5 hours"),
+                        L10n.text("quota.seven_day", fallback: "7 days")
+                    ], id: \.self
+                ) {
+                    Text($0).frame(width: Self.columnWidth, alignment: .leading)
+                }
+            }
+            .font(.system(size: 11))
+            .foregroundStyle(.secondary)
+            .accessibilityHidden(true)
+            ForEach(providers) { provider in
+                if provider.id != providers.first?.id { Divider() }
+                row(provider).frame(maxHeight: 40)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func row(_ provider: WidgetProviderQuota) -> some View {
+        let windows = [provider.fiveHour, provider.sevenDay].map { row in row.map { WidgetWindow(row: $0, date: date) }
+        }
+        let subtitle = [provider.detail, windows.lazy.compactMap { $0?.staleText }.first].compactMap { $0 }
+        return HStack(spacing: 14) {
+            HStack(spacing: 8) {
+                WidgetProviderMark(providerID: provider.providerID, size: 16)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(provider.name).font(.system(size: 13, weight: .medium))
+                    if !subtitle.isEmpty {
+                        Text(subtitle.joined(separator: " · ")).font(.system(size: 10)).foregroundStyle(.secondary)
+                    }
+                }
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+            }
+            Spacer(minLength: 0)
+            ForEach(Array(windows.enumerated()), id: \.offset) { _, window in
+                Group {
+                    if let window {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(window.percentText)
+                                .font(.system(size: 15, weight: .semibold, design: .rounded))
+                                .monospacedDigit()
+                                .foregroundStyle(window.textColor)
+                            WidgetQuotaBar(window: window, height: 4)
+                        }
+                    } else {
+                        Color.clear
+                    }
+                }
+                .frame(width: Self.columnWidth, alignment: .leading)
+            }
+        }
+        .frame(maxHeight: .infinity)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(
+            ([provider.name, provider.detail].compactMap { $0 } + windows.compactMap { $0?.spokenText })
+                .joined(separator: ", "))
+    }
+}
+
+/// A quota as it reads at one point of the widget's timeline.
+@MainActor
+private struct WidgetWindow: @MainActor Identifiable {
+    let row: WidgetQuotaRow
+    let date: Date
+
+    var id: String { row.id }
+    var isKnown: Bool { row.displayable(at: date) }
+
+    var title: String {
+        row.window == "5h"
+            ? L10n.text("quota.five_hour", fallback: "5 hours") : L10n.text("quota.seven_day", fallback: "7 days")
+    }
+
+    var percentText: String { isKnown ? "\(row.remainingPercent)%" : "--" }
+
+    /// When an old number was read. A fresh one needs no remark.
+    var staleText: String? {
+        guard isKnown, row.isStale(at: date) else { return nil }
+        return L10n.format(
+            "widget.as_of_format", fallback: "As of %@", DisplayDateFormatter.clockTime(row.fetchedAt, now: date))
+    }
+
+    var note: String {
+        if !isKnown { return L10n.text("quota.window.reset_passed", fallback: "Reset, waiting for data") }
+        if let staleText { return staleText }
+        // The widget is not redrawn every minute, so it shows a time of day.
+        guard let resetsAt = row.resetsAt else { return "" }
+        return L10n.format(
+            "date.resets_at_format", fallback: "Resets %@", DisplayDateFormatter.clockTime(resetsAt, now: date))
+    }
+
+    var textColor: Color {
+        guard isKnown, staleText == nil else { return .secondary }
+        return row.remainingPercent < AppTheme.quotaAttentionUpperBound
+            ? AppTheme.quotaPalette(for: row.remainingPercent).text : .primary
+    }
+
+    var barColor: Color {
+        staleText == nil ? AppTheme.quotaPalette(for: row.remainingPercent).accent : .secondary
+    }
+
+    var spokenText: String { [title, percentText, note].filter { !$0.isEmpty }.joined(separator: " ") }
+}
+
+private struct WidgetQuotaBar: View {
+    let window: WidgetWindow
+    let height: CGFloat
+
+    var body: some View {
+        GeometryReader { proxy in
+            ZStack(alignment: .leading) {
+                Capsule().fill(.primary.opacity(0.12))
+                if window.isKnown, window.row.remainingPercent > 0 {
+                    Capsule().fill(window.barColor)
+                        .frame(width: max(height, proxy.size.width * CGFloat(window.row.remainingPercent) / 100))
+                }
+            }
+        }
+        .frame(height: height)
+    }
+}
+
+private struct WidgetProviderMark: View {
+    let providerID: String
+    let size: CGFloat
+
+    /// Drawn as templates, so they follow the widget's text color.
+    private static let monochrome: Set<String> = ["codex", "antigravity"]
+    private static let images: [String: NSImage] = {
         var result: [String: NSImage] = [:]
         for (id, name) in [
             ("codex", "CodexProviderMark"), ("antigravity", "AntigravityProviderMark"),
@@ -154,5 +263,27 @@ private enum WidgetProviderMarks {
         return result
     }()
 
-    static func image(for provider: String) -> NSImage? { images[provider] }
+    var body: some View {
+        mark
+            .scaledToFit()
+            .foregroundStyle(.primary)
+            .frame(width: size, height: size)
+            .accessibilityHidden(true)
+    }
+
+    @ViewBuilder
+    private var mark: some View {
+        if let image = Self.images[providerID] {
+            let isMonochrome = Self.monochrome.contains(providerID)
+            let resized = Image(nsImage: image).renderingMode(isMonochrome ? .template : .original)
+                .resizable().interpolation(.high)
+            if #available(macOS 15.0, *) {
+                resized.widgetAccentedRenderingMode(isMonochrome ? nil : .fullColor)
+            } else {
+                resized
+            }
+        } else {
+            Image(systemName: "sparkles").resizable()
+        }
+    }
 }

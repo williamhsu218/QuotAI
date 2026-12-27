@@ -58,6 +58,7 @@ struct DesignPreviewView: View {
             codexSnapshot: store.snapshot,
             antigravitySnapshot: antigravityStore.snapshot,
             isStayAwakeActive: stayAwakeStore.isActive,
+            now: Date(),
             claudeCodeSnapshot: claudeCodeStore.snapshot,
             claudeCodeEnabled: claudeCodeStore.isEnabled,
             claudeCodeAvailable: claudeCodeStore.isInstalled,
@@ -65,27 +66,9 @@ struct DesignPreviewView: View {
         )
     }
 
+    /// A plain desktop, so the panel is judged without help from a backdrop.
     private var previewBackdrop: some View {
-        ZStack {
-            Color(nsColor: .windowBackgroundColor)
-            RadialGradient(
-                colors: [
-                    AppTheme.cyan.opacity(colorScheme == .dark ? 0.22 : 0.18),
-                    .clear
-                ],
-                center: .topLeading,
-                startRadius: 0,
-                endRadius: 430
-            )
-            RadialGradient(
-                colors: [
-                    AppTheme.lime.opacity(colorScheme == .dark ? 0.15 : 0.12),
-                    .clear
-                ],
-                center: .bottomTrailing,
-                startRadius: 0,
-                endRadius: 390
-            )
-        }
+        colorScheme == .dark
+            ? Color(red: 0.10, green: 0.19, blue: 0.25) : Color(red: 0.62, green: 0.78, blue: 0.86)
     }
 }

@@ -32,6 +32,18 @@ public protocol QuotaProviderPlugin: AnyObject {
     func stop()
 }
 
+extension QuotaProviderPlugin {
+    /// Use the same freshness rules for an expanded card, a row and the widget.
+    func displaySnapshot(at now: Date) -> ProviderQuotaSnapshot? {
+        guard let value = snapshot(at: now) else { return nil }
+        guard case .failed = store.phase else { return value }
+        return .init(
+            provider: value.provider, providerName: value.providerName, fetchedAt: value.fetchedAt,
+            groups: value.groups, planName: value.planName, isHistorical: true,
+            isQuerySnapshot: value.isQuerySnapshot)
+    }
+}
+
 public enum ProviderRegistryError: Error, Equatable {
     case duplicateIdentifier(String)
     case missingFallback
@@ -73,11 +85,12 @@ public final class QuotaProviderRegistry {
         plugins.first { $0.descriptor.id == id }
     }
 
-    public var visibleProviders: [QuotaProvider] {
+    private var visiblePlugins: [any QuotaProviderPlugin] {
         _ = preferenceRevision
         return plugins.filter { $0.descriptor.id == fallback || ($0.isEnabled && $0.isInstalled) }
-            .map { $0.descriptor.id }
     }
+
+    public var visibleProviders: [QuotaProvider] { visiblePlugins.map(\.descriptor.id) }
 
     public func resolve(_ saved: QuotaProvider) -> QuotaProvider {
         visibleProviders.contains(saved) ? saved : fallback
@@ -99,27 +112,17 @@ public final class QuotaProviderRegistry {
     public func invalidatePreferences() { preferenceRevision &+= 1 }
 
     public func startEnabledProviders() {
-        for plugin in plugins where visibleProviders.contains(plugin.descriptor.id) { plugin.start() }
+        for plugin in visiblePlugins { plugin.start() }
     }
 
     public func stop() { plugins.forEach { $0.stop() } }
 
     public func snapshots(at now: Date) -> [ProviderQuotaSnapshot] {
-        plugins.filter { visibleProviders.contains($0.descriptor.id) && $0.store.phase == .ready }
-            .compactMap { $0.snapshot(at: now) }
+        visiblePlugins.compactMap { $0.store.phase == .ready ? $0.snapshot(at: now) : nil }
     }
 
     public func displaySnapshots(at now: Date) -> [ProviderQuotaSnapshot] {
-        plugins.filter { visibleProviders.contains($0.descriptor.id) }.compactMap { plugin in
-            guard let value = plugin.snapshot(at: now) else { return nil }
-            if case .failed = plugin.store.phase {
-                return .init(
-                    provider: value.provider, providerName: value.providerName, fetchedAt: value.fetchedAt,
-                    groups: value.groups, planName: value.planName, isHistorical: true,
-                    isQuerySnapshot: value.isQuerySnapshot)
-            }
-            return value
-        }
+        visiblePlugins.compactMap { $0.displaySnapshot(at: now) }
     }
 }
 
@@ -210,11 +213,10 @@ extension QuotaProviderRegistry {
                         fetchedAt: $0.lastCallbackAt,
                         groups: [.init(id: "default", name: "", quotas: $0.displayableQuotas(at: now))],
                         planName: claudeCode.subscriptionPlan?.displayName,
-                        isHistorical: claudeCode.isHistorical(at: now)
-                            || $0.orderedReports.contains { $0.isExpired(at: now) },
+                        isHistorical: claudeCode.isHistorical(at: now),
                         isQuerySnapshot: true)
                 }
             }, start: { claudeCode.start() }, stop: { claudeCode.stop() })
-        return try! QuotaProviderRegistry(plugins: [codexPlugin, agPlugin, claudePlugin])
+        return try! QuotaProviderRegistry(plugins: [codexPlugin, claudePlugin, agPlugin])
     }
 }

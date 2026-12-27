@@ -84,7 +84,7 @@ widget_sources = []
 intent_source = uid("widget-configuration-file")
 insert("PBXFileReference", intent_source, 'isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "QuotaWidgetConfiguration.swift"; sourceTree = "<group>"; ')
 append_list(widget_group, "children", intent_source)
-for label, file_id in [("main", widget_source), ("configuration", intent_source), ("content", source_id("App/Views/WidgetQuotaContent.swift")), ("snapshot", source_id("Core/Widget/SharedWidgetSnapshot.swift")), ("storage", source_id("Core/Features/PrivateJSONFile.swift")), ("localization", "900000000000000000000017")]:
+for label, file_id in [("main", widget_source), ("configuration", intent_source), ("content", source_id("App/Views/WidgetQuotaContent.swift")), ("snapshot", source_id("Core/Widget/SharedWidgetSnapshot.swift")), ("storage", source_id("Core/Features/PrivateJSONFile.swift")), ("localization", "900000000000000000000017"), ("theme", "900000000000000000000009"), ("dates", "90000000000000000000000A")]:
     build_id = uid("widget-build-" + label)
     insert("PBXBuildFile", build_id, f"isa = PBXBuildFile; fileRef = {file_id}; ")
     widget_sources.append(build_id)

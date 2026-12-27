@@ -76,8 +76,9 @@ git ls-files -z '*.swift' | xargs -0 swift format lint --parallel
 Format 工作流（`.github/workflows/format.yml`），它会格式化全部 Swift 源码并把结果提交到该分支，
 提交后仍需像其他改动一样审查。
 
-`--preview` 支持面板、设置窗口及隔离的额度趋势窗口；趋势可用 `dense`/`empty` 场景检查 12,000 条记录或空状态，不读取真实历史。静态渲染结果位于 `build/qa/`，Codex 主题预览位于
-`build/TokenThemePreview/`。`--render-ci` 只编译一次渲染器，覆盖 7 个面板场景、2 个设置页场景和 8 张主题预览。
+`--preview` 支持面板、设置窗口及隔离的额度历史窗口；历史可用 `dense`/`empty` 场景检查 12,000 条记录或空状态，不读取真实历史。静态渲染结果位于 `build/qa/`，Codex 主题预览位于
+`build/TokenThemePreview/`。`--render-ci` 只编译一次渲染器，覆盖 7 个面板场景、2 个设置页场景和 8 张主题预览，
+并检查面板在每个来源展开和收起时的高度固定。高度随可用空间变化会让弹窗无限调整大小，最终崩溃。
 面板和设置页使用离屏原生窗口渲染控件。仍需用实际窗口检查玻璃材质和菜单交互，不能用空白或占位图判定通过。
 
 验收应分别记录源码/测试、构建产物、原生预览以及已安装 App 的结果。
@@ -130,6 +131,7 @@ Claude Code 当前使用官方 CLI `/usage` 查询；保留旧状态栏辅助程
 ```bash
 swiftc -swift-version 6 -strict-concurrency=complete -parse-as-library Core/*.swift \
   Core/Stores/QuotaProviderStore.swift Core/Stores/ClaudeCodeUsageStore.swift \
+  Core/Support/DateFormatting.swift \
   Core/Services/ClaudeUsageQueryClient.swift Tools/ClaudeUsageQueryProbe.swift \
   -o build/claude-usage-query-probe
 build/claude-usage-query-probe
@@ -184,22 +186,7 @@ python3 script/finalize_release.py 3.0.5
 逐步手动执行上传和更新源提交时，也必须在本机安装验收后调用 `--finalize`；只有 `CLEANUP_STATUS=complete` 才表示本次发布收尾完成，`deferred` 的产物须保留并按回执原因处理后重试。
 自动收尾核验文件、签名与使用状态；系统“储存空间 → 应用程序”的图形列表仍在本机发布验收时复核。
 
-滑块连续性探针（需要已解锁的 macOS 图形会话；使用独立小窗口，不访问真实偏好或业务数据）：
-
-```bash
-mkdir -p /tmp/quotai-picker-motion
-xcrun swiftc -parse-as-library -target arm64-apple-macosx14.0 \
-  App/Support/AppTheme.swift App/Views/PickerSelectionBackground.swift \
-  Tools/PickerContinuityProbe.swift -o /tmp/quotai-picker-motion/probe \
-  -framework AppKit -framework SwiftUI -framework QuartzCore
-/tmp/quotai-picker-motion/probe /tmp/quotai-picker-motion/result.json
-```
-
-探针检查呈现图层在连续布局、高度变化和中途反向切换时的运动连续性，以及减少动态效果下即时到位。
-它不代替正式弹窗的交互与观感验收。
-
-当前版本的测试、构建和安装状态以[版本说明](../Design/release-notes-3.0.11.md)为准，
-不能沿用旧版本的验收结果。
+当前发布内容见[3.0.19 版本说明](../Design/release-notes-3.0.19.md)。测试、构建与本机安装状态分别验证。
 
 ad-hoc 签名没有 Apple Developer ID 或公证。可信安装包经浏览器等途径传输后可能带隔离标记。
 若无法打开，先将 App 移入“应用程序”，确认来源后执行：
@@ -225,7 +212,7 @@ open "/Applications/QuotAI.app"
 
 `QuotAIAppModel` 持有稳定的 `QuotaProviderRegistry`、Store 与可选功能控制器。AppDelegate、面板与设置统一从注册表解析来源及刷新目标。实现 `QuotaProviderPlugin`，提供 descriptor、独立 Store、生命周期和 `ProviderQuotaSnapshot` 后即可注册；新的适配器默认复用通用额度视图及菜单栏/通知/趋势/小组件投影。注册表验证重复 ID，Codex 为保留回退；原有持久化 ID 与设置键保持不变。这里的插件是编译期适配模块，不加载第三方二进制或脚本。
 
-`Core` 是 SPM 可测试 target，包含 Services/Stores/Support/Features/Widget 的无 UI 数据层。`App` 仅负责原生桥接与视图，WidgetKit 扩展只编译共享快照、私有文件写入、共用额度视图和本地化。新增源文件可运行 `python3 script/configure_platform_targets.py`，脚本幂等同步工程及平台 target；版本更新必须同时修改 App/Widget 的版本，打包验证会检查一致性。
+`Core` 是 SPM 可测试 target，包含 Services/Stores/Support/Features/Widget 的无 UI 数据层。`App` 仅负责原生桥接与视图，WidgetKit 扩展只编译共享快照、私有文件写入、共用额度视图、主题、日期格式化和本地化。新增源文件可运行 `python3 script/configure_platform_targets.py`，脚本幂等同步工程及平台 target；版本更新必须同时修改 App/Widget 的版本，打包验证会检查一致性。
 
 ### 签名、小组件与更新
 

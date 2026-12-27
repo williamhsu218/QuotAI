@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # Build and run the isolated regression probes used by CI and local checks.
 # Every probe uses synthetic processes, responses and temporary files; none
-# reads a real account, credential or user configuration. Live modes and the
-# picker motion probe (which needs an unlocked graphical session) are not run.
+# reads a real account, credential or user configuration. Live modes are not run.
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -49,6 +48,7 @@ xcrun swiftc -swift-version 6 -strict-concurrency=complete -parse-as-library Cor
 step "Claude usage query store"
 xcrun swiftc -swift-version 6 -strict-concurrency=complete -parse-as-library Core/*.swift \
   Core/Stores/QuotaProviderStore.swift Core/Stores/ClaudeCodeUsageStore.swift \
+  Core/Support/DateFormatting.swift \
   Core/Services/ClaudeUsageQueryClient.swift Tools/ClaudeUsageQueryProbe.swift \
   -o "$OUT/claude-usage-query-probe"
 "$OUT/claude-usage-query-probe"

@@ -35,14 +35,3 @@ extension QuotaProviderStore {
     public var cacheWriteFailed: Bool { false }
     public func retryCacheWrite() async {}
 }
-
-extension ProviderPhase {
-    var statusSymbolName: String {
-        switch self {
-        case .ready: "checkmark.circle"
-        case .loading: "arrow.triangle.2.circlepath"
-        case .idle: "clock"
-        case .failed: "exclamationmark.circle.fill"
-        }
-    }
-}

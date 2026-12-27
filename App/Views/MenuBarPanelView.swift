@@ -82,31 +82,35 @@ struct MenuBarPanelView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            header
-                .padding(
-                    .bottom,
-                    visibleProviders.count > 1 ? AppTheme.Spacing.compact : AppTheme.Spacing.medium
-                )
-
-            if visibleProviders.count > 1 {
-                quotaProviderPicker
-                    .padding(.bottom, AppTheme.Spacing.medium)
+            // Keep relative labels current and remove expired numbers at their
+            // actual deadline, even when the provider is set to manual refresh.
+            TimelineView(.explicit(displayDeadlines)) { _ in
+                TimelineView(.animation(minimumInterval: 60, paused: !panelVisible)) { _ in
+                    providerList(now: Date())
+                }
             }
 
-            quotaContent
+            if let tokenActivity {
+                sectionDivider
+                tokenActivity.padding(.horizontal, AppTheme.Spacing.medium)
+            }
 
+            sectionDivider
             StayAwakeView(store: stayAwakeStore)
-                .padding(.top, AppTheme.Spacing.compact)
+                .padding(.horizontal, AppTheme.Spacing.medium)
 
             Divider()
                 .overlay(AppTheme.separator)
                 .padding(.top, AppTheme.Spacing.medium)
-
+                .padding(.horizontal, AppTheme.Spacing.medium)
             footer
-                .padding(.top, AppTheme.Spacing.compact)
+                .padding(.leading, AppTheme.Spacing.medium)
+                .padding(.trailing, AppTheme.Spacing.xSmall)
+                .padding(.top, 7)
         }
-        .padding(AppTheme.Spacing.large)
+        .padding(AppTheme.Spacing.small)
         .frame(width: 340)
+        .modifier(ContentHeightModifier())
         .appPanelSurface()
         .task {
             registry.startEnabledProviders()
@@ -120,159 +124,165 @@ struct MenuBarPanelView: View {
         }
     }
 
-    private var header: some View {
-        HStack(spacing: AppTheme.Spacing.small) {
-            Image(nsImage: appMarkImage)
-                .resizable()
-                .interpolation(.high)
-                .scaledToFit()
-                .frame(width: 30, height: 30)
-                .accessibilityHidden(true)
-
-            Text(L10n.text("quota.title", fallback: "QuotAI"))
-                .font(.system(size: AppTheme.TypeSize.panelTitle, weight: .bold))
-                .foregroundStyle(AppTheme.primaryText)
-
-            Spacer(minLength: AppTheme.Spacing.small)
-
-            if effectiveQuotaProvider == .codex, let plan = store.snapshot?.subscriptionPlan {
-                SubscriptionPlanBadge(displayName: plan.displayName)
-            } else if effectiveQuotaProvider == .antigravity, let plan = antigravityStore.snapshot?.subscriptionPlan {
-                SubscriptionPlanBadge(displayName: plan.displayName)
-            } else if effectiveQuotaProvider == .claudeCode, claudeCodeStore.isConnected,
-                let plan = claudeCodeStore.subscriptionPlan
-            {
-                SubscriptionPlanBadge(displayName: plan.displayName)
-                    .help(claudeCodeStore.subscriptionStatusMessage)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
+    private var sectionDivider: some View {
+        Divider()
+            .overlay(AppTheme.separator)
+            .padding(.vertical, AppTheme.Spacing.medium)
+            .padding(.horizontal, AppTheme.Spacing.medium)
     }
 
-    private var quotaProviderPicker: some View {
-        SlidingSegmentedPicker(
-            options: visibleProviders,
-            selection: Binding(
-                get: { effectiveQuotaProvider },
-                set: { quotaProvider = $0 }
-            )
-        ) { provider, _ in
-            Text(registry.plugin(for: provider)?.descriptor.title ?? provider.displayName)
-                .font(.system(size: AppTheme.TypeSize.caption, weight: .medium))
+    // MARK: Providers
+
+    private var displayDeadlines: [Date] {
+        guard panelVisible else { return [] }
+        let now = Date()
+        let resets = registry.displaySnapshots(at: now)
+            .flatMap(\.groups).flatMap(\.quotas).compactMap(\.resetsAt)
+        let credits = store.snapshot?.resetCredits.compactMap(\.expiresAt) ?? []
+        return [now] + Set(resets + credits).filter { $0 > now }.sorted()
+    }
+
+    /// Every provider is on screen. The selected one is open, the others take one line.
+    private func providerList(now: Date) -> some View {
+        let providers = visibleProviders
+        let selected = effectiveQuotaProvider
+        return VStack(spacing: 0) {
+            ForEach(Array(providers.enumerated()), id: \.element) { index, provider in
+                if provider == selected {
+                    providerCard(provider, now: now)
+                        .padding(.top, index == 0 ? 0 : AppTheme.Spacing.xSmall)
+                        .padding(.bottom, index == providers.count - 1 ? 0 : AppTheme.Spacing.xSmall)
+                } else if let descriptor = registry.plugin(for: provider)?.descriptor {
+                    ProviderRowView(
+                        provider: provider, title: descriptor.title, symbol: descriptor.symbol,
+                        state: rowState(provider, now: now)
+                    ) { quotaProvider = provider }
+                    if index + 1 < providers.count, providers[index + 1] != selected {
+                        Divider()
+                            .overlay(AppTheme.separator)
+                            .padding(.leading, 38)
+                            .padding(.trailing, AppTheme.Spacing.medium)
+                    }
+                }
+            }
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(L10n.text("quota.provider", fallback: "Quota provider"))
         .accessibilityIdentifier("quota.providerPicker")
     }
 
-    private var quotaContent: some View {
-        Group {
-            switch registry.plugin(for: effectiveQuotaProvider)?.descriptor.viewKind {
-            case .codex:
-                codexQuotaContent
-            case .antigravity:
-                VStack(spacing: AppTheme.Spacing.compact) {
-                    AntigravityQuotaView(store: antigravityStore)
-                    localTokenActivity(.antigravity)
+    private func providerCard(_ provider: QuotaProvider, now: Date) -> some View {
+        let snapshot = registry.plugin(for: provider)?.displaySnapshot(at: now)
+        let historical = snapshot?.isHistorical == true
+        return VStack(alignment: .leading, spacing: AppTheme.Spacing.medium) {
+            HStack(spacing: AppTheme.Spacing.small) {
+                ProviderMark(
+                    provider: provider, symbol: registry.plugin(for: provider)?.descriptor.symbol ?? "sparkles",
+                    size: 18)
+                Text(registry.plugin(for: provider)?.descriptor.title ?? provider.displayName)
+                    .font(.system(size: AppTheme.TypeSize.body, weight: .semibold))
+                    .foregroundStyle(AppTheme.primaryText)
+                Spacer(minLength: AppTheme.Spacing.small)
+                if historical && provider != .claudeCode {
+                    Label(L10n.text("widget.historical", fallback: "Previous query"), systemImage: "clock")
+                        .font(.system(size: AppTheme.TypeSize.small, weight: .medium))
+                        .foregroundStyle(AppTheme.secondaryText)
+                        .layoutPriority(1)
                 }
-            case .claudeCode:
-                VStack(spacing: AppTheme.Spacing.compact) {
-                    ClaudeCodeQuotaView(store: claudeCodeStore)
-                    localTokenActivity(.claudeCode)
+                if let plan = provider == .claudeCode ? claudePlan : snapshot?.planName {
+                    Text(plan)
+                        .font(.system(size: AppTheme.TypeSize.caption))
+                        .foregroundStyle(AppTheme.secondaryText)
+                        .help(provider == .claudeCode ? claudeCodeStore.subscriptionStatusMessage : "")
+                        .accessibilityLabel(
+                            L10n.format("subscription.plan_accessibility_format", fallback: "%@ plan", plan))
                 }
-            case .standard:
-                if let plugin = registry.plugin(for: effectiveQuotaProvider) { ProviderQuotaView(plugin: plugin) }
-            case nil:
-                emptyState
             }
+            .lineLimit(1)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits([.isHeader, .isSelected])
+
+            cardContent(provider, now: now, historical: historical)
         }
-        .frame(maxWidth: .infinity, alignment: .top)
-        .fixedSize(horizontal: false, vertical: true)
+        .padding(AppTheme.Spacing.medium)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .appRaisedSurface()
     }
 
     @ViewBuilder
-    private var codexQuotaContent: some View {
-        if let snapshot = store.snapshot {
-            VStack(spacing: AppTheme.Spacing.compact) {
-                quotaSection(snapshot)
-
-                ResetCreditsView(snapshot: snapshot)
-
-                TokenActivityView(activity: snapshot.tokenActivity)
+    private func cardContent(_ provider: QuotaProvider, now: Date, historical: Bool) -> some View {
+        switch registry.plugin(for: provider)?.descriptor.viewKind {
+        case .codex:
+            if let snapshot = store.snapshot {
+                if !snapshot.orderedQuotas.isEmpty {
+                    QuotaMeterColumns(
+                        meters: snapshot.orderedQuotas.map {
+                            QuotaMeter($0, expiryReference: now)
+                        }, isMuted: historical, now: now)
+                }
+                ResetCreditsView(snapshot: snapshot, now: now)
+            } else {
+                emptyState
             }
-        } else {
+        case .antigravity:
+            AntigravityQuotaView(store: antigravityStore, now: now, isMuted: historical)
+        case .claudeCode:
+            ClaudeCodeQuotaView(store: claudeCodeStore)
+        case .standard:
+            if let plugin = registry.plugin(for: provider) { ProviderQuotaView(plugin: plugin, now: now) }
+        case nil:
             emptyState
         }
     }
 
-    @ViewBuilder
-    private func localTokenActivity(_ provider: QuotaProvider) -> some View {
-        let result = model.localTokenUsage[provider]
-        if let activity = result?.activity {
-            TokenActivityView(
-                activity: activity,
-                source: result?.isPartial == true
-                    ? L10n.text("usage.local_partial", fallback: "Local logs · some records could not be read")
-                    : result?.hasArchivedHistory == true
-                        ? L10n.text("usage.local_source_with_history", fallback: "From local logs & history")
-                        : L10n.text("usage.local_source", fallback: "From local session logs")
-            )
+    private var claudePlan: String? {
+        claudeCodeStore.isConnected ? claudeCodeStore.subscriptionPlan?.displayName : nil
+    }
+
+    private func rowState(_ provider: QuotaProvider, now: Date) -> ProviderRowState {
+        guard let plugin = registry.plugin(for: provider) else { return ProviderRowState(status: .notQueried) }
+        let snapshot = plugin.displaySnapshot(at: now).map { value in
+            // The open card only shows the pools it knows, so the row does the same.
+            provider == .antigravity
+                ? ProviderQuotaSnapshot(
+                    provider: value.provider, providerName: value.providerName, fetchedAt: value.fetchedAt,
+                    groups: value.groups.filter { AntigravityQuotaTab(rawValue: $0.id) != nil },
+                    planName: value.planName, isHistorical: value.isHistorical)
+                : value
+        }
+        let group = snapshot?.lowestGroup(at: now)
+        let quotas = group?.quotas ?? []
+        let expired =
+            !quotas.isEmpty && quotas.allSatisfy { $0.isExpired(at: now) }
+            || (provider == .claudeCode
+                && claudeCodeStore.snapshot?.orderedReports.contains { $0.isExpired(at: now) } == true
+                && quotas.isEmpty)
+        let status: ProviderRowState.Status
+        if plugin.store.isLoading {
+            status = quotas.isEmpty || expired ? .loading : .ready
+        } else if isAwaitingSignIn(provider) {
+            status = .needsSignIn
+        } else if case .failed = plugin.store.phase {
+            status = .failed
+        } else if expired {
+            status = .reset
+        } else if snapshot != nil, quotas.isEmpty {
+            status = .inactive
         } else {
-            VStack(alignment: .leading, spacing: AppTheme.Spacing.xSmall) {
-                Text(L10n.text("usage.title", fallback: "Token Activity"))
-                    .font(.system(size: AppTheme.TypeSize.cardTitle, weight: .semibold))
-                    .foregroundStyle(AppTheme.primaryText)
-                Text(localUsageStatus(result))
-                    .font(.system(size: AppTheme.TypeSize.caption))
-                    .foregroundStyle(AppTheme.secondaryText)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(AppTheme.Spacing.compact)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .appCardSurface(cornerRadius: 10)
+            status = quotas.isEmpty ? .notQueried : .ready
         }
+        let isOneOfMany = (snapshot?.groups.filter { !$0.quotas.isEmpty }.count ?? 0) > 1
+        return ProviderRowState(
+            status: status, quotas: expired ? [] : quotas,
+            groupTitle: isOneOfMany
+                ? group.map { AntigravityQuotaTab(rawValue: $0.id)?.title ?? $0.name } : nil,
+            isHistorical: snapshot?.isHistorical == true || status == .failed || status == .needsSignIn,
+            expiryReference: now)
     }
 
-    private func localUsageStatus(_ result: LocalTokenUsageResult?) -> String {
-        guard let result else { return L10n.text("usage.local_loading", fallback: "Reading local session logs…") }
-        if result.isPartial {
-            return L10n.text("usage.local_unavailable", fallback: "Local session logs could not be read completely")
-        }
-        return L10n.text("usage.local_empty", fallback: "No token counts found in local session logs")
-    }
-
-    private var appMarkImage: NSImage {
-        if let bundledImage = NSImage(named: "AppMark") {
-            return bundledImage
-        }
-        if let previewURL = Bundle.main.url(
-            forResource: "AppMark-master",
-            withExtension: "png"
-        ),
-            let previewImage = NSImage(contentsOf: previewURL)
-        {
-            return previewImage
-        }
-        return NSApplication.shared.applicationIconImage
-    }
-
-    @ViewBuilder
-    private func quotaSection(_ snapshot: UsageSnapshot) -> some View {
-        VStack(spacing: AppTheme.Spacing.small) {
-            ForEach(Array(snapshot.orderedQuotas.enumerated()), id: \.element.id) { index, quota in
-                if index > 0 {
-                    Divider()
-                        .overlay(AppTheme.separator.opacity(0.5))
-                }
-                QuotaRowView(
-                    quota: quota,
-                    compact: true,
-                    isExpired: store.expiryReferenceDate.map(quota.isExpired(at:)) ?? false
-                )
-            }
-        }
-        .padding(AppTheme.Spacing.compact)
-        .appCardSurface(cornerRadius: 10)
+    private func isAwaitingSignIn(_ provider: QuotaProvider) -> Bool {
+        (provider == .antigravity && antigravityStore.awaitingCLISignIn)
+            || (provider == .claudeCode && claudeCodeStore.awaitingCLISignIn)
     }
 
     private var emptyState: some View {
@@ -287,41 +297,98 @@ struct MenuBarPanelView: View {
         }
     }
 
+    // MARK: Token activity
+
+    private var tokenActivity: AnyView? {
+        switch effectiveQuotaProvider {
+        case .codex:
+            guard let activity = store.snapshot?.tokenActivity,
+                !activity.dailyUsageBuckets.isEmpty || activity.summary != nil
+            else { return nil }
+            return AnyView(
+                TokenActivityView(
+                    activity: activity,
+                    isHistorical:
+                        store.isCached || store.snapshot?.hasCurrentTokenUsageData == false))
+        case .antigravity, .claudeCode:
+            let result = model.localTokenUsage[effectiveQuotaProvider]
+            guard let result, let activity = result.activity else {
+                return AnyView(
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(L10n.text("usage.today_tokens", fallback: "Tokens today"))
+                            .font(.system(size: AppTheme.TypeSize.cardTitle, weight: .medium))
+                            .foregroundStyle(AppTheme.primaryText)
+                        Text(localUsageStatus(result))
+                            .font(.system(size: AppTheme.TypeSize.small))
+                            .foregroundStyle(AppTheme.secondaryText)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityElement(children: .combine))
+            }
+            return AnyView(
+                TokenActivityView(
+                    activity: activity, source: localUsageSource(result),
+                    localUsage: result
+                ).id(effectiveQuotaProvider))
+        default:
+            return nil
+        }
+    }
+
+    private func localUsageSource(_ result: LocalTokenUsageResult) -> String {
+        if result.isPartial { return localUsageStatus(result) }
+        if result.includesEstimates {
+            return L10n.text("usage.local_estimate", fallback: "Includes estimates from older archived logs")
+        }
+        return result.hasArchivedHistory
+            ? L10n.text("usage.local_source_with_history", fallback: "From local logs & history")
+            : L10n.text("usage.local_source", fallback: "From local session logs")
+    }
+
+    private func localUsageStatus(_ result: LocalTokenUsageResult?) -> String {
+        guard let result else { return L10n.text("usage.local_loading", fallback: "Reading local session logs…") }
+        if result.isPartial {
+            return L10n.text("usage.local_unavailable", fallback: "Local session logs could not be read completely")
+        }
+        return L10n.text("usage.local_empty", fallback: "No token counts found in local session logs")
+    }
+
+    // MARK: Footer
+
     private var footer: some View {
-        HStack(spacing: AppTheme.Spacing.medium) {
+        HStack(spacing: AppTheme.Spacing.small) {
             TimelineView(.animation(minimumInterval: 60, paused: !panelVisible)) { _ in
-                Label {
+                HStack(spacing: AppTheme.Spacing.xSmall) {
+                    if let warningIcon {
+                        Image(systemName: warningIcon.name).foregroundStyle(warningIcon.color)
+                    }
                     // A refresh can update the snapshot between timeline ticks.
                     // Compare it with the render time, not an older tick date.
-                    Text(statusMessage(at: Date()))
-                        .foregroundStyle(AppTheme.secondaryText)
-                } icon: {
-                    Image(systemName: statusIcon)
-                        .foregroundStyle(statusColor)
+                    Text(statusMessage(at: Date())).foregroundStyle(AppTheme.secondaryText)
                 }
                 .font(.system(size: AppTheme.TypeSize.caption))
                 .lineLimit(1)
-                .help(selectedStore.statusMessage(at: Date()))
+                .help(statusHelp)
             }
 
             Spacer(minLength: AppTheme.Spacing.small)
 
             footerActions
         }
-        .font(.system(size: AppTheme.TypeSize.caption, weight: .medium))
+        .font(.system(size: AppTheme.TypeSize.cardTitle))
     }
 
     private var footerActions: some View {
         actionButtons
             .labelStyle(.iconOnly)
             .buttonStyle(.borderless)
-            .controlSize(.small)
-            .foregroundStyle(AppTheme.primaryText)
+            .foregroundStyle(AppTheme.primaryText.opacity(0.8))
             .fixedSize()
     }
 
     private var actionButtons: some View {
-        HStack(spacing: AppTheme.Spacing.small) {
+        HStack(spacing: 2) {
             Button {
                 refreshSelectedProvider()
             } label: {
@@ -329,7 +396,8 @@ struct MenuBarPanelView: View {
                     ProgressView()
                         .controlSize(.small)
                         .accessibilityLabel(L10n.text("status.refreshing", fallback: "Refreshing"))
-                        .frame(width: 28, height: 22)
+                        .frame(width: 30, height: 26)
+                        .contentShape(Rectangle())
                 } else {
                     Label(
                         effectiveQuotaProvider == .claudeCode && claudeCodeStore.isLoading
@@ -338,7 +406,8 @@ struct MenuBarPanelView: View {
                         systemImage: effectiveQuotaProvider == .claudeCode && claudeCodeStore.isLoading
                             ? "xmark" : "arrow.clockwise"
                     )
-                    .frame(width: 28, height: 22)
+                    .frame(width: 30, height: 26)
+                    .contentShape(Rectangle())
                 }
             }
             .disabled(isSelectedProviderLoading && effectiveQuotaProvider != .claudeCode)
@@ -350,6 +419,15 @@ struct MenuBarPanelView: View {
                     : effectiveQuotaProvider.refreshTitle)
 
             Button {
+                model.historyWindow.show()
+            } label: {
+                Label(L10n.text("history.title", fallback: "Quota History"), systemImage: "chart.xyaxis.line")
+                    .frame(width: 30, height: 26)
+                    .contentShape(Rectangle())
+            }
+            .help(L10n.text("history.title", fallback: "Quota History"))
+
+            Button {
                 openSettings()
                 NSApp.activate(ignoringOtherApps: true)
             } label: {
@@ -357,7 +435,8 @@ struct MenuBarPanelView: View {
                     L10n.text("action.settings", fallback: "Settings"),
                     systemImage: "gearshape"
                 )
-                .frame(width: 28, height: 22)
+                .frame(width: 30, height: 26)
+                .contentShape(Rectangle())
             }
             .help(L10n.text("action.settings", fallback: "Settings"))
 
@@ -412,12 +491,6 @@ struct MenuBarPanelView: View {
                     )
                 }
 
-                Button {
-                    model.historyWindow.show()
-                } label: {
-                    Label(L10n.text("history.open", fallback: "View History…"), systemImage: "chart.xyaxis.line")
-                }
-
                 Divider()
 
                 Button(role: .destructive) {
@@ -431,7 +504,7 @@ struct MenuBarPanelView: View {
             } label: {
                 moreMenuLabel
             }
-            .menuStyle(.borderlessButton)
+            .menuStyle(.button)
             .menuIndicator(.hidden)
             .fixedSize()
             .help(L10n.text("action.more", fallback: "More"))
@@ -441,38 +514,37 @@ struct MenuBarPanelView: View {
     private var moreMenuLabel: some View {
         Label(
             L10n.text("action.more", fallback: "More"),
-            systemImage: "ellipsis.circle"
+            systemImage: "ellipsis"
         )
         .labelStyle(.iconOnly)
-        .frame(width: 28, height: 22)
+        .frame(width: 30, height: 26)
+        .contentShape(Rectangle())
     }
 
-    private var statusIcon: String {
-        if selectedStore.cacheWriteFailed && selectedStore.phase == .ready { return "exclamationmark.triangle" }
-        if effectiveQuotaProvider == .claudeCode, selectedStore.phase == .ready,
-            !hasDisplayableClaudeReport || claudeCodeStore.isHistorical(at: Date())
-        {
-            return "clock"
+    private var warningIcon: (name: String, color: Color)? {
+        if case .failed = selectedStore.phase {
+            // A missing sign-in is the user's next step, not an error.
+            return isAwaitingSignIn(effectiveQuotaProvider)
+                ? ("exclamationmark.circle.fill", AppTheme.quotaAttention.accent)
+                : ("exclamationmark.circle.fill", AppTheme.quotaCritical.accent)
         }
-        return selectedStore.phase.statusSymbolName
+        return selectedStore.cacheWriteFailed && selectedStore.phase == .ready
+            ? ("exclamationmark.triangle", AppTheme.quotaAttention.accent) : nil
     }
 
-    private var statusColor: Color {
-        if selectedStore.cacheWriteFailed && selectedStore.phase == .ready { return .orange }
-        if effectiveQuotaProvider == .claudeCode, selectedStore.phase == .ready,
-            !hasDisplayableClaudeReport || claudeCodeStore.isHistorical(at: Date())
-        {
-            return AppTheme.secondaryText
-        }
-        return switch selectedStore.phase {
-        case .ready: AppTheme.quotaHealthy.accent
-        case .failed: AppTheme.quotaCritical.accent
-        case .idle, .loading: AppTheme.secondaryText
-        }
-    }
-
-    private var hasDisplayableClaudeReport: Bool {
-        claudeCodeStore.snapshot?.displayableQuotas(at: Date()).isEmpty == false
+    /// Says where a Claude number comes from; the card itself only shows the result.
+    private var statusHelp: String {
+        let status = selectedStore.statusMessage(at: Date())
+        guard effectiveQuotaProvider == .claudeCode, let snapshot = claudeCodeStore.snapshot else { return status }
+        return [
+            status,
+            L10n.format(
+                "claude.query.queried_format", fallback: "Queried %@ · local Claude /usage",
+                DisplayDateFormatter.compactDateTime(snapshot.lastCallbackAt)),
+            L10n.text(
+                "claude.query.source_detail",
+                fallback: "Query snapshot; source sampling time and account ID not provided")
+        ].joined(separator: "\n")
     }
 
     private var isSelectedProviderLoading: Bool {
@@ -481,9 +553,7 @@ struct MenuBarPanelView: View {
 
     private func statusMessage(at date: Date) -> String {
         if !isSelectedProviderLoading {
-            if (effectiveQuotaProvider == .antigravity && antigravityStore.awaitingCLISignIn)
-                || (effectiveQuotaProvider == .claudeCode && claudeCodeStore.awaitingCLISignIn)
-            {
+            if isAwaitingSignIn(effectiveQuotaProvider) {
                 return L10n.text("status.waiting_for_login", fallback: "Waiting for sign-in")
             }
             if case .failed = selectedStore.phase,
@@ -516,6 +586,28 @@ struct MenuBarPanelView: View {
 
 }
 
+/// Takes the content's own height, rounded up to a whole point.
+///
+/// The popover follows this height. If it depended on the space offered, for
+/// example through text that shrinks to fit, or was not a whole number, AppKit
+/// and SwiftUI would keep resizing each other until the stack overflows.
+private struct ContentHeightModifier: ViewModifier {
+    func body(content: Content) -> some View {
+        ContentHeightLayout { content }
+    }
+}
+
+private struct ContentHeightLayout: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) -> CGSize {
+        let size = subviews.first?.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil)) ?? .zero
+        return CGSize(width: size.width, height: size.height.rounded(.up))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: nil))
+    }
+}
+
 struct QuotaEmptyState: View {
     let isLoading: Bool
     let title: String
@@ -523,6 +615,7 @@ struct QuotaEmptyState: View {
     var actionTitle = L10n.text("action.retry", fallback: "Retry")
     var actionSystemImage = "arrow.clockwise"
     var isWarning = true
+    var warningColor = AppTheme.quotaCritical.accent
     let retry: () -> Void
 
     var body: some View {
@@ -534,7 +627,7 @@ struct QuotaEmptyState: View {
                 } else {
                     Image(systemName: isWarning ? "exclamationmark.triangle.fill" : "clock")
                         .font(.system(size: AppTheme.TypeSize.body, weight: .semibold))
-                        .foregroundStyle(isWarning ? AppTheme.quotaCritical.accent : AppTheme.secondaryText)
+                        .foregroundStyle(isWarning ? warningColor : AppTheme.secondaryText)
                 }
             }
             .frame(width: 22, height: 22)
@@ -559,34 +652,6 @@ struct QuotaEmptyState: View {
                 }
             }
         }
-        .padding(AppTheme.Spacing.medium)
-        .frame(maxWidth: .infinity, minHeight: 96, alignment: .topLeading)
-        .appCardSurface(cornerRadius: 10)
-    }
-}
-
-private struct SubscriptionPlanBadge: View {
-    let displayName: String
-
-    var body: some View {
-        Text(displayName)
-            .font(.system(size: AppTheme.TypeSize.small, weight: .semibold, design: .rounded))
-            .foregroundStyle(AppTheme.planBadgeText)
-            .lineLimit(1)
-            .padding(.horizontal, AppTheme.Spacing.small)
-            .padding(.vertical, AppTheme.Spacing.xSmall)
-            .background(AppTheme.planBadgeBackground, in: Capsule())
-            .overlay {
-                Capsule()
-                    .stroke(AppTheme.planBadgeBorder, lineWidth: 0.5)
-            }
-            .shadow(color: AppTheme.planBadgeShadow, radius: 3, y: 1)
-            .accessibilityLabel(
-                L10n.format(
-                    "subscription.plan_accessibility_format",
-                    fallback: "%@ plan",
-                    displayName
-                )
-            )
+        .frame(maxWidth: .infinity, alignment: .topLeading)
     }
 }
