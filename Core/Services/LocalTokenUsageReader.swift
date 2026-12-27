@@ -89,6 +89,8 @@ actor LocalTokenUsageReader {
         /// The folder shared by all copies of one Antigravity conversation.
         let conversation: String
         let dates: UsageDates
+        /// Whether the log is a part of a full transcript that is also read.
+        let isPart: Bool
     }
 
     private struct LedgerArchive: Codable {
@@ -104,7 +106,7 @@ actor LocalTokenUsageReader {
         let includesEstimates: Bool
     }
 
-    private static let parserVersion = 1
+    private static let parserVersion = 2
     private static let recordLimit = 16 * 1024 * 1024
     private static let ledgerLimit = 32 * 1024 * 1024
     private static let chunkSize = 1024 * 1024
@@ -141,14 +143,14 @@ actor LocalTokenUsageReader {
     func hasSavedHistory() -> Bool {
         if let ledger, !ledger.providers.isEmpty { return true }
         guard let ledgerURL else { return false }
-        return [ledgerURL, Self.previousLedgerURL(for: ledgerURL)].contains {
+        return ([ledgerURL] + Self.previousLedgerURLs(for: ledgerURL)).contains {
             FileManager.default.fileExists(atPath: $0.path)
         }
     }
 
     func clearHistory() throws {
         if let ledgerURL {
-            for url in [Self.previousLedgerURL(for: ledgerURL), ledgerURL] {
+            for url in Self.previousLedgerURLs(for: ledgerURL) + [ledgerURL] {
                 do {
                     let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
                     guard values.isRegularFile == true, values.isSymbolicLink != true else {
@@ -188,6 +190,7 @@ actor LocalTokenUsageReader {
         let id = provider.rawValue
         let timeZoneIdentifier = calendar.timeZone.identifier
         let discovery = try discoverFiles(provider, partial: &partial)
+        let found = Set(discovery.files.map(\.key))
         var tracked = ledger?.providers[id] ?? unsavedFiles[id] ?? [:]
         var changed = false
         var savesNow = false
@@ -215,9 +218,11 @@ actor LocalTokenUsageReader {
                 continue
             }
             do {
+                let full = Self.fullTranscript(ofPart: file.log.relativePath)
                 let context = LogContext(
                     provider: provider,
-                    conversation: "\(file.rootID)|\(Self.conversation(of: file.log.relativePath))", dates: dates)
+                    conversation: "\(file.rootID)|\(Self.conversation(of: file.log.relativePath))", dates: dates,
+                    isPart: full.map { found.contains(Self.key(provider, file.rootID, $0)) } ?? false)
                 let parsed = try Self.parse(
                     file.log, stamp: stamp, context: context, previous: saved, canResume: isCurrent)
                 partial = partial || parsed.skippedRecords || parsed.isIncomplete
@@ -251,7 +256,6 @@ actor LocalTokenUsageReader {
         }
         try Task.checkCancellation()
 
-        let found = Set(discovery.files.map(\.key))
         if let known = logsWithoutUsage[id], known.keys.contains(where: { !found.contains($0) }) {
             logsWithoutUsage[id] = known.filter { found.contains($0.key) }
         }
@@ -288,8 +292,24 @@ actor LocalTokenUsageReader {
         }
     }
 
-    private static func previousLedgerURL(for ledgerURL: URL) -> URL {
-        ledgerURL.appendingPathExtension("previous")
+    /// The first copy has no number. Later ones exist only after a rollback.
+    private static func previousLedgerURLs(for ledgerURL: URL) -> [URL] {
+        let first = ledgerURL.appendingPathExtension("previous")
+        return [first] + (2...9).map { first.appendingPathExtension("\($0)") }
+    }
+
+    /// Earlier releases cannot read the new version, so keep their file. After a
+    /// rollback it can differ from the copy of the first upgrade. Keep both then,
+    /// because either one can have usage that the other does not.
+    private static func preserveLedger(_ ledgerURL: URL) throws {
+        for copy in previousLedgerURLs(for: ledgerURL) {
+            do {
+                return try PrivateJSONFile.preserve(ledgerURL, at: copy, maximumBytes: ledgerLimit)
+            } catch let error as CocoaError where error.code == .fileWriteFileExists {
+                continue
+            }
+        }
+        throw CocoaError(.fileWriteFileExists)
     }
 
     /// Returns false when a ledger exists but cannot be read. It is then left
@@ -303,11 +323,7 @@ actor LocalTokenUsageReader {
             guard (1...LedgerArchive.currentVersion).contains(loaded.version) else {
                 throw CocoaError(.fileReadCorruptFile)
             }
-            if loaded.version < LedgerArchive.currentVersion {
-                // Earlier releases cannot read the new version. Keep their file.
-                try PrivateJSONFile.preserve(
-                    ledgerURL, at: Self.previousLedgerURL(for: ledgerURL), maximumBytes: Self.ledgerLimit)
-            }
+            if loaded.version < LedgerArchive.currentVersion { try Self.preserveLedger(ledgerURL) }
             loaded.version = LedgerArchive.currentVersion
             for (id, files) in unsavedFiles {
                 loaded.providers[id, default: [:]].merge(files) { _, current in current }
@@ -443,6 +459,18 @@ actor LocalTokenUsageReader {
         return folders.joined(separator: "/")
     }
 
+    /// Antigravity also saves a transcript in parts: "logs/chunks/transcript/3.jsonl"
+    /// is a part of "logs/transcript.jsonl".
+    private static func fullTranscript(ofPart relativePath: String) -> String? {
+        let components = relativePath.split(separator: "/")
+        guard components.count > 3, components[components.count - 3] == "chunks" else { return nil }
+        return (components.dropLast(3) + [components[components.count - 2] + ".jsonl"]).joined(separator: "/")
+    }
+
+    private static func key(_ provider: QuotaProvider, _ rootID: String, _ relativePath: String) -> String {
+        digest("\(provider.rawValue)|\(rootID)|\(relativePath)")
+    }
+
     private func discoverFiles(
         _ provider: QuotaProvider, partial: inout Bool
     ) throws -> (files: [DiscoveredFile], healthyRoots: Set<String>) {
@@ -475,7 +503,7 @@ actor LocalTokenUsageReader {
             do {
                 let found = try finder.find(in: root.path)
                 for log in found.files {
-                    let key = Self.digest("\(provider.rawValue)|\(rootID)|\(log.relativePath)")
+                    let key = Self.key(provider, rootID, log.relativePath)
                     files.append(DiscoveredFile(log: log, rootID: rootID, key: key))
                 }
                 if found.isComplete { healthyRoots.insert(rootID) } else { partial = true }
@@ -558,15 +586,16 @@ actor LocalTokenUsageReader {
             while start < count, let newline = memchr(base + start, 0x0A, count - start) {
                 let length = UnsafeRawPointer(newline) - UnsafeRawPointer(base + start)
                 let fragment = UnsafeRawBufferPointer(start: base + start, count: length)
+                let isCut = context.isPart && lineStart == 0
                 if droppingLine {
                     droppingLine = false
                 } else if pending.count + length > recordLimit {
                     parsed.skippedRecords = true
                 } else if pending.isEmpty {
-                    _ = consume(fragment, context: context, into: &parsed)
+                    _ = consume(fragment, context: context, into: &parsed, isCut: isCut)
                 } else {
                     pending.append(contentsOf: fragment)
-                    pending.withUnsafeBytes { _ = consume($0, context: context, into: &parsed) }
+                    pending.withUnsafeBytes { _ = consume($0, context: context, into: &parsed, isCut: isCut) }
                 }
                 pending.removeAll(keepingCapacity: true)
                 start += length + 1
@@ -588,7 +617,7 @@ actor LocalTokenUsageReader {
         // otherwise start with it next time.
         let skippedBeforeTail = parsed.skippedRecords
         if !pending.isEmpty,
-            pending.withUnsafeBytes({ consume($0, context: context, into: &parsed) })
+            pending.withUnsafeBytes({ consume($0, context: context, into: &parsed, isCut: context.isPart) })
         {
             lineStart = position
         }
@@ -635,9 +664,11 @@ actor LocalTokenUsageReader {
     private static func marker(_ name: String) -> [UInt8] { Array("\"\(name)\"".utf8) }
 
     /// Returns whether the line was a complete record that may have usage.
+    /// Parts are split by size, so their first and last line can be one half of
+    /// a record. The full transcript has all of it, and nothing is missing.
     private static func consume(
         _ line: UnsafeRawBufferPointer, context: LogContext, into parsed: inout ParsedLog,
-        validateDocument: Bool = false
+        validateDocument: Bool = false, isCut: Bool = false
     ) -> Bool {
         guard let start = line.baseAddress, !line.isEmpty else { return false }
         // Most transcript rows contain only prompts or tool output.
@@ -650,7 +681,7 @@ actor LocalTokenUsageReader {
             let data = Data(
                 bytesNoCopy: UnsafeMutableRawPointer(mutating: start), count: line.count, deallocator: .none)
             guard let json = try? JSONSerialization.jsonObject(with: data) else {
-                parsed.skippedRecords = true
+                if !isCut { parsed.skippedRecords = true }
                 return false
             }
             collect(json, context: context, into: &parsed)

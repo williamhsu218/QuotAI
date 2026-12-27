@@ -407,6 +407,60 @@ struct LocalTokenUsageReaderTests {
         #expect(!result.isPartial && result.activity?.summary?.lifetimeTokens == 1_440)
     }
 
+    @Test("Records cut between two parts are complete in the full transcript, and other damage is still reported")
+    func recordsCutBetweenParts() async throws {
+        let home = try temporaryHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let logs = home.appendingPathComponent(".gemini/antigravity-cli/brain/conv/.system_generated/logs")
+        let ledger = home.appendingPathComponent("Support/token-activity-v1.json")
+        let transcript = logs.appendingPathComponent("transcript.jsonl")
+        let records = (1...3).map {
+            #"{"step_index":\#($0),"created_at":"2024-03-09T17:0\#($0):00Z","input_tokens":\#($0 * 10),"output_tokens":5}"#
+        }
+        let text = records.joined(separator: "\n")
+        // Usage fields are on both sides of a cut, and one part has no line break at all.
+        let cuts = [0, 159, 200, 249, text.count]
+        let parts = zip(cuts, cuts.dropFirst()).map { String(text.dropFirst($0).prefix($1 - $0)) }
+        #expect(parts.joined() == text && !parts[2].contains("\n"))
+        #expect(parts[0].hasSuffix(#""input_tokens":20,"#) && parts[1].hasPrefix(#""output_tokens""#))
+        func writeParts(_ parts: [String]) throws {
+            for (index, part) in parts.enumerated() {
+                try write(part, to: logs.appendingPathComponent("chunks/transcript/\(index).jsonl"))
+            }
+        }
+        func read() async throws -> LocalTokenUsageResult {
+            try await LocalTokenUsageReader(home: home, claudeConfigDirectory: nil, ledgerURL: ledger)
+                .read(.antigravity, now: now, calendar: calendar)
+        }
+
+        try write(text, to: transcript)
+        try writeParts(parts)
+        let complete = try await read()
+        #expect(!complete.isPartial && complete.activity?.summary?.lifetimeTokens == 75)
+
+        // 3.0.19 saved these parts as damaged. They are read again once.
+        var saved = try #require(
+            try JSONSerialization.jsonObject(with: Data(contentsOf: ledger)) as? [String: Any])
+        var providers = try #require(saved["providers"] as? [String: [String: [String: Any]]])
+        providers["antigravity"] = providers["antigravity"]?.mapValues {
+            $0.merging(["parserVersion": 1, "skippedRecords": true]) { _, new in new }
+        }
+        saved["providers"] = providers
+        try JSONSerialization.data(withJSONObject: saved).write(to: ledger)
+        #expect(try await read() == complete)
+
+        // Damage inside a part is not a cut.
+        try writeParts([records[0] + "\n" + #"{"input_tokens":"# + "\n" + records[1], records[2]])
+        #expect(try await read().isPartial)
+        try writeParts(parts)
+        #expect(try await !read().isPartial)
+
+        // Without the full transcript the cut record can be lost.
+        try FileManager.default.removeItem(at: transcript)
+        try FileManager.default.removeItem(at: ledger)
+        #expect(try await read().isPartial)
+    }
+
     @Test("Sessions with identical step indices and dates have independent usage")
     func separateSessions() async throws {
         let home = try temporaryHome()
@@ -489,6 +543,41 @@ struct LocalTokenUsageReaderTests {
         #expect(!retried.isPartial && retried.activity?.summary?.lifetimeTokens == 5)
         #expect(try String(contentsOf: previous, encoding: .utf8) == old)
         #expect(try FileManager.default.attributesOfItem(atPath: previous.path)[.posixPermissions] as? Int == 0o600)
+    }
+
+    @Test("Upgrading again after a rollback keeps the usage and every earlier ledger")
+    func upgradesAfterRollback() async throws {
+        let home = try temporaryHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let url = home.appendingPathComponent("Support/token-activity-v1.json")
+        let first = url.appendingPathExtension("previous")
+        let second = first.appendingPathExtension("2")
+        try write(claudeRecord("live", tokens: 5), to: home.appendingPathComponent(".claude/projects/p/a.jsonl"))
+        func old(_ tokens: Int) -> String {
+            #"{"version":1,"providers":{"claudeCode":{"key":{"rootID":"r","timeZoneIdentifier":"GMT+0800","days":{"2024-03-08":\#(tokens)},"isArchived":true}}}}"#
+        }
+        // The same ledger is restored twice, then the earlier release adds usage to it.
+        for tokens in [100, 100, 250, 250, 100] {
+            try write(old(tokens), to: url)
+            for _ in 1...2 {
+                let reader = LocalTokenUsageReader(home: home, claudeConfigDirectory: nil, ledgerURL: url)
+                let result = try await reader.read(.claudeCode, now: now, calendar: calendar)
+                #expect(!result.isPartial && result.activity?.summary?.lifetimeTokens == Int64(tokens + 5))
+            }
+            #expect(try String(contentsOf: url, encoding: .utf8).contains(#""version":2"#))
+        }
+        #expect(try String(contentsOf: first, encoding: .utf8) == old(100))
+        #expect(try String(contentsOf: second, encoding: .utf8) == old(250))
+        #expect(!FileManager.default.fileExists(atPath: first.appendingPathExtension("3").path))
+
+        // Clearing the history removes every copy, even without a current ledger.
+        try FileManager.default.removeItem(at: url)
+        try FileManager.default.removeItem(at: first)
+        let reader = LocalTokenUsageReader(home: home, claudeConfigDirectory: nil, ledgerURL: url)
+        #expect(await reader.hasSavedHistory())
+        try await reader.clearHistory()
+        #expect(await !reader.hasSavedHistory())
+        #expect(!FileManager.default.fileExists(atPath: second.path))
     }
 
     @Test("A version 1 ledger keeps archived usage and stops adding up its copies")
