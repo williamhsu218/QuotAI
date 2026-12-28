@@ -63,15 +63,15 @@ class CleanupTests(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
-    def engine(self):
+    def engine(self, build=68):
         return Cleanup(project=self.project, build_roots=[self.build], cache_roots=[self.cache],
                        scan_roots=[self.downloads], receipt=self.receipt,
-                       installed=self.installed, rollback=self.rollback, build=68,
+                       installed=self.installed, rollback=self.rollback, build=build,
                        current_files=self.current_files, previous_files=self.previous_files,
                        runtime=self.runtime)
 
-    def run_cleanup(self):
-        engine = self.engine()
+    def run_cleanup(self, build=68):
+        engine = self.engine(build)
         engine.plan()
         engine.apply()
         return engine
@@ -215,6 +215,23 @@ class CleanupTests(unittest.TestCase):
         self.assertTrue(all(p.exists() for p in candidates))
         self.assertTrue(self.cache.exists())
         self.assertEqual(2, len(engine.skipped))
+
+    def test_preview_tools_carry_a_build_number_and_are_removed(self):
+        tools = self.base / "tools"; tools.mkdir()
+        compiler = tools / "xcrun"
+        compiler.write_text('#!/bin/bash\nwhile [[ "$1" != -o ]]; do shift; done\n'
+                            'printf "#!/bin/sh\\n" > "$2"\nchmod +x "$2"\n')
+        compiler.chmod(0o755)
+        output = self.build / "TokenThemePreview"
+        subprocess.run(["bash", str(ROOT / "script/build_and_run.sh"), "--render-token-themes", "en", str(output)],
+                       env={**os.environ, "PATH": f"{tools}:{os.environ['PATH']}", "QUOTAI_BUILD_ROOT": str(self.build)},
+                       capture_output=True, text=True, check=True)
+        renderer = output / "TokenThemeRenderer.app"
+        metadata = plistlib.loads((renderer / "Contents/Info.plist").read_bytes())
+        self.assertRegex(metadata["CFBundleShortVersionString"], r"^\d+\.\d+\.\d+$")
+        engine = self.run_cleanup(build=int(metadata["CFBundleVersion"]))
+        self.assertFalse(renderer.exists())
+        self.assertEqual([], engine.skipped)
 
     def test_symlinked_build_root_is_not_followed(self):
         outside = self.base / "other-project"
