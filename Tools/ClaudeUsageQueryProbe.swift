@@ -29,13 +29,15 @@ actor SubscriptionCounter {
 
 @main struct ClaudeUsageQueryProbe {
     /// Polls for the awaited state instead of assuming a fixed delay, so a
-    /// loaded machine cannot run a check before that state is reached.
+    /// loaded machine cannot run a check before that state is reached. macOS can
+    /// take several seconds to start a script for the first time.
     @MainActor static func waitUntil(_ condition: @MainActor () async -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(5)
+        let deadline = ContinuousClock.now + .seconds(15)
         while ContinuousClock.now < deadline {
             if await condition() { return }
             try await Task.sleep(for: .milliseconds(10))
         }
+        fatalError("The awaited state was not reached within 15 seconds")
     }
 
     @MainActor static func main() async throws {
@@ -91,11 +93,11 @@ actor SubscriptionCounter {
             body:
                 "assert sys.argv[1:] == ['auth', 'status', '--json']\nprint('{\"loggedIn\":true,\"authMethod\":\"claude.ai\",\"apiProvider\":\"firstParty\",\"subscriptionType\":\"pro\"}')\n"
         )
-        let actualPlan = try await ClaudeUsageQueryClient.fetchSubscription(executable: auth)
+        let actualPlan = try await ClaudeUsageQueryClient.fetchSubscription(executable: auth, timeout: 20)
         precondition(actualPlan == .pro)
         let loggedOut = try fixture("logged-out", body: "print('{\"loggedIn\":false}')\nsys.exit(1)\n")
         do {
-            _ = try await ClaudeUsageQueryClient.fetchSubscription(executable: loggedOut)
+            _ = try await ClaudeUsageQueryClient.fetchSubscription(executable: loggedOut, timeout: 20)
             fatalError("Expected explicit logout")
         } catch ClaudeUsageQueryError.loginRequired {}
         let signIn = try fixture(
@@ -129,19 +131,15 @@ actor SubscriptionCounter {
             _ = try await ClaudeUsageQueryClient.fetch(executable: oversized)
             fatalError("Expected output bound")
         } catch ClaudeUsageQueryError.oversizedOutput {}
+        // The script renames the finished file, so it is never read half-written.
         let pidFile = directory.appendingPathComponent("child-pid")
         let ignoresTermination = try fixture(
             "ignores-termination",
             body:
-                "import os, signal\nsignal.signal(signal.SIGTERM, signal.SIG_IGN)\nopen('\(pidFile.path)', 'w').write(str(os.getpid()))\ntime.sleep(10)\n"
+                "import os, signal\nsignal.signal(signal.SIGTERM, signal.SIG_IGN)\nwith open('\(pidFile.path).new', 'w') as f: f.write(str(os.getpid()))\nos.rename('\(pidFile.path).new', '\(pidFile.path)')\ntime.sleep(10)\n"
         )
         let cancelled = Task { try await ClaudeUsageQueryClient.fetch(executable: ignoresTermination) }
-        let launchDeadline = ProcessInfo.processInfo.systemUptime + 2
-        while !FileManager.default.fileExists(atPath: pidFile.path)
-            && ProcessInfo.processInfo.systemUptime < launchDeadline
-        {
-            try await Task.sleep(for: .milliseconds(20))
-        }
+        try await waitUntil { FileManager.default.fileExists(atPath: pidFile.path) }
         let childPID = Int32(try String(contentsOf: pidFile, encoding: .utf8))!
         let cancelStart = ProcessInfo.processInfo.systemUptime
         cancelled.cancel()

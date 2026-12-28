@@ -13,6 +13,18 @@ DERIVED_DATA="$BUILD_ROOT/DerivedData"
 APP_BUNDLE="$DERIVED_DATA/Build/Products/Debug/$APP_NAME.app"
 APP_BINARY="$APP_BUNDLE/Contents/MacOS/$APP_NAME"
 
+# The release cleanup keeps every app whose build number it cannot read, so the
+# preview tools carry the version of the checkout they were built from.
+project_version_keys() {
+  local name value
+  for name in MARKETING_VERSION:CFBundleShortVersionString CURRENT_PROJECT_VERSION:CFBundleVersion; do
+    value="$(awk -v key="${name%%:*}" '$1 == key { sub(/;$/, "", $3); print $3; exit }' \
+      "$ROOT_DIR/QuotAI.xcodeproj/project.pbxproj")"
+    [[ -n "$value" ]] || { echo "${name%%:*} not found in the Xcode project" >&2; return 1; }
+    printf '  <key>%s</key>\n  <string>%s</string>\n' "${name#*:}" "$value"
+  done
+}
+
 build_app() {
   xcodebuild \
     -project "$ROOT_DIR/QuotAI.xcodeproj" \
@@ -165,6 +177,8 @@ build_preview() {
     -framework SwiftUI \
     -framework AppKit
 
+  local version_keys
+  version_keys="$(project_version_keys)"
   cat >"$preview_contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -176,6 +190,7 @@ build_preview() {
   <string>com.willhsu.QuotAI.preview</string>
   <key>CFBundleName</key>
   <string>QuotAI Preview</string>
+$version_keys
   <key>CFBundleDevelopmentRegion</key>
   <string>en</string>
   <key>CFBundleLocalizations</key>
@@ -269,6 +284,8 @@ build_preview_renderer() {
     -framework SwiftUI \
     -framework AppKit
 
+  local version_keys
+  version_keys="$(project_version_keys)"
   cat >"$renderer_contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -280,6 +297,7 @@ build_preview_renderer() {
   <string>$bundle_id</string>
   <key>CFBundleName</key>
   <string>QuotAI Renderer</string>
+$version_keys
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleDevelopmentRegion</key>
