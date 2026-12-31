@@ -15,6 +15,8 @@ struct QuotaHistoryPoint: Codable, Equatable, Sendable, Identifiable {
             .joined(separator: "/")
     }
     var seriesID: String { "\(provider.rawValue)/\(groupID)/\(window.rawValue)" }
+    /// Antigravity's third-party pool is no longer shown. Samples recorded before 3.0.22 expire on their own.
+    var isRetired: Bool { provider == .antigravity && groupID == "3p" }
     var series: String { [providerName, groupName, window.shortLabel].filter { !$0.isEmpty }.joined(separator: " · ") }
 }
 
@@ -44,6 +46,11 @@ actor QuotaHistoryLedger {
     }
 
     func load(at now: Date = Date()) throws -> [QuotaHistoryPoint] {
+        let points = try loadAll(at: now)
+        return points.contains(where: \.isRetired) ? points.filter { !$0.isRetired } : points
+    }
+
+    private func loadAll(at now: Date) throws -> [QuotaHistoryPoint] {
         if let points = visiblePoints,
             points.first.map({ now.timeIntervalSince($0.timestamp) <= retention }) ?? true,
             points.last.map({ $0.timestamp.timeIntervalSince(now) <= 60 }) ?? true

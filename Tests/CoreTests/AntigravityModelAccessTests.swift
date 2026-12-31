@@ -9,24 +9,16 @@ func rejectsInvalidCLIModelListing() {
         let report = Data(
             #"{"status":"\#(status)","num_turns":\#(turns),"command":{"name":"\#(command)","data":{"models":[{"id":"gemini-4-hydrogen-high"}]}}}"#
                 .utf8)
-        let access = AntigravityModelAccessParser.cliAvailability(data: report)
-        #expect(access.thirdParty == .unknown && access.argon == .unknown)
+        #expect(AntigravityModelAccessParser.argonAvailability(cliModelList: report) == .unknown)
     }
 }
 
 @Test(
-    "CLI model listings grant third-party access independent of model version",
-    arguments: ["claude-opus-5-5", "claude-sonnet-4-6", "gpt-oss-120b-medium"])
-func thirdPartyModelAccess(model: String) {
-    let listing = antigravityCLIModelList(["gemini-3-8-flash", model])
-    let access = AntigravityModelAccessParser.cliAvailability(data: listing)
-    #expect(access.thirdParty == .available)
-}
-
-@Test("A Gemini-only listing explicitly denies third-party and Argon access")
-func geminiOnlyListingDeniesAccess() {
-    let access = AntigravityModelAccessParser.cliAvailability(data: antigravityCLIModelList(["gemini-3-8-flash"]))
-    #expect(access.thirdParty == .unavailable && access.argon == .unavailable)
+    "A listing of familiar models without Argon denies Argon access",
+    arguments: [["gemini-3-8-flash"], ["gemini-3-8-flash", "claude-opus-5-5", "gpt-oss-120b-medium"]])
+func listingWithoutArgonDeniesAccess(models: [String]) {
+    let listing = antigravityCLIModelList(models)
+    #expect(AntigravityModelAccessParser.argonAvailability(cliModelList: listing) == .unavailable)
 }
 
 @Test("Missing, empty and unfamiliar listings remain unknown rather than denying access")
@@ -35,60 +27,43 @@ func modelAccessReadFailure() {
         nil, Data("invalid".utf8), antigravityCLIModelList([]),
         antigravityCLIModelList(["gemini-3-8-flash", "future-family"])
     ] {
-        let access = AntigravityModelAccessParser.cliAvailability(data: data)
-        #expect(access.thirdParty == .unknown && access.argon == .unknown)
+        #expect(AntigravityModelAccessParser.argonAvailability(cliModelList: data) == .unknown)
     }
 }
 
-@Test("A denied pool is hidden despite returned quota, and selections fall back for display only")
-func deniedPoolAndSelectionFallback() {
-    let base = AntigravityQuotaSnapshot.preview
-    let denied = AntigravityQuotaSnapshot(
-        fetchedAt: base.fetchedAt, groups: base.groups, thirdPartyAvailability: .unavailable)
-    #expect(denied.panelGroups.map(\.id) == ["gemini"])
-    #expect(denied.panelGroup(id: "3p")?.id == "gemini")
-    #expect(denied.group(id: "3p")?.id == "gemini")
-    let unknown = AntigravityQuotaSnapshot(fetchedAt: base.fetchedAt, groups: base.groups)
-    #expect(unknown.group(id: "3p")?.orderedQuotas.isEmpty == true)
-    #expect(unknown.panelGroups.count == 2)
-    #expect(base.panelGroups.count == 2)  // Access restoration brings the tab back.
-}
-
-@Test("Model access failures suppress third-party menu numbers without a permission fallback")
-func unknownAccessMenuBar() {
-    let base = AntigravityQuotaSnapshot.preview
-    let unknown = AntigravityQuotaSnapshot(fetchedAt: base.fetchedAt, groups: base.groups)
+@Test("The third-party pool is dropped, and a saved choice of it shows Gemini everywhere")
+func thirdPartyPoolIsNotShown() throws {
+    let gemini = #"{"name":"Gemini Models","buckets":[{"id":"gemini-5h","window":"5h","remaining_fraction":0.76}]}"#
+    // An exhausted pool must not surface through the lowest-quota row, reminders or history either.
+    let thirdParty = #"{"name":"Claude and GPT","buckets":[{"id":"3p-5h","window":"5h","remaining_fraction":0}]}"#
+    let models = antigravityCLIModelList(["gemini-3-8-flash", "claude-opus-5-5", "gpt-oss-120b-medium"])
+    let snapshot = try AntigravityQuotaParser.parseCLIReport(
+        antigravityCLIUsageReport(groups: "[\(thirdParty),\(gemini)]"), modelList: models)
+    #expect(snapshot.groups.map(\.id) == ["gemini"])
+    #expect(snapshot.displayGroups == snapshot.groups && snapshot.panelGroups == snapshot.groups)
+    #expect(snapshot.panelGroup(id: "3p")?.id == "gemini")
     let menu = MenuBarPresentation(
         provider: .antigravity, antigravityEnabled: true, antigravityAvailable: true,
-        selectedGroupID: "3p", mode: .both, codexSnapshot: .preview, antigravitySnapshot: unknown,
+        selectedGroupID: "3p", mode: .both, codexSnapshot: .preview, antigravitySnapshot: snapshot,
         isStayAwakeActive: false)
-    #expect(menu.groupID == "3p")
-    #expect(menu.lines == ["--"])
-    #expect(menu.detail.contains(unknown.thirdPartyStatusMessage!))
-    #expect(!menu.detail.contains("44%"))
-    #expect(unknown.group(id: "gemini")?.fiveHour?.remainingPercent == 76)
+    #expect(menu.groupID == "gemini" && menu.lines == ["5h 76%"])
+    #expect(!menu.detail.contains("Claude"))
+
+    // Without a Gemini pool there is nothing to show, which is a read failure rather than a zero.
+    #expect(throws: AntigravityQuotaParserError.missingRecognizableQuotas) {
+        try AntigravityQuotaParser.parseCLIReport(
+            antigravityCLIUsageReport(groups: "[\(thirdParty)]"), modelList: models)
+    }
 }
 
-@Test("A missing third-party quota is a read failure even when model access is granted")
-func availableModelsWithoutQuota() {
-    let base = AntigravityQuotaSnapshot.preview
-    let missing = AntigravityQuotaSnapshot(
-        fetchedAt: base.fetchedAt, groups: [base.groups[0]], thirdPartyAvailability: .available)
-    #expect(missing.panelGroups.map(\.id) == ["gemini", "3p"])
-    #expect(missing.group(id: "3p")?.orderedQuotas.isEmpty == true)
-}
-
-@Test("Only a real zero fraction means exhausted; small positive fractions do not deny access")
-func exhaustedQuotaDoesNotHideTab() throws {
+@Test("Only a real zero fraction means exhausted")
+func exhaustedQuotaNeedsRealZero() throws {
     for fraction in [0.0, 0.001] {
         let quota = antigravityCLIUsageReport(
-            groups: #"[{"name":"Claude","buckets":[{"id":"3p-5h","window":"5h","remaining_fraction":\#(fraction)}]}]"#)
-        let snapshot = try AntigravityQuotaParser.parseCLIReport(
-            quota, modelList: antigravityCLIModelList(["claude-opus-5-5"]))
-        #expect(snapshot.thirdPartyAvailability == .available)
-        #expect(snapshot.panelGroups.map(\.id) == ["3p"])
-        #expect(snapshot.panelGroup(id: "3p")?.fiveHour?.remainingPercent == 0)
-        #expect(snapshot.panelGroup(id: "3p")?.isExhausted == (fraction == 0))
+            groups: #"[{"buckets":[{"id":"gemini-5h","window":"5h","remaining_fraction":\#(fraction)}]}]"#)
+        let snapshot = try AntigravityQuotaParser.parseCLIReport(quota, modelList: nil)
+        #expect(snapshot.panelGroup(id: "gemini")?.fiveHour?.remainingPercent == 0)
+        #expect(snapshot.panelGroup(id: "gemini")?.isExhausted == (fraction == 0))
     }
 }
 
@@ -96,10 +71,8 @@ func exhaustedQuotaDoesNotHideTab() throws {
     "Argon access follows the CLI model listing",
     arguments: ["gemini-4-argon-low", "gemini-4-argon-medium", "gemini-4-argon-high"])
 func argonAccountAccess(model: String) {
-    let access = AntigravityModelAccessParser.cliAvailability(data: antigravityCLIModelList([model]))
-    #expect(access.argon == .available)
-    // An Argon entry is a known Google model, not an unknown third-party family.
-    #expect(access.thirdParty == .unavailable)
+    let listing = antigravityCLIModelList([model, "future-family"])
+    #expect(AntigravityModelAccessParser.argonAvailability(cliModelList: listing) == .available)
 }
 
 @Test("An Argon bucket never proves entitlement, and denial falls back for display only")
@@ -110,10 +83,9 @@ func argonSafePresentationAndFallback() throws {
         fiveHour: nil, sevenDay: .init(kind: .sevenDay, remainingPercent: 37, resetsAt: nil))
 
     let unknown = AntigravityQuotaSnapshot(
-        fetchedAt: base.fetchedAt, groups: base.groups + [argon],
-        thirdPartyAvailability: .available)
+        fetchedAt: base.fetchedAt, groups: base.groups + [argon])
     #expect(unknown.panelGroup(id: argon.id)?.orderedQuotas.isEmpty == true)
-    #expect(unknown.panelGroups.map(\.id) == ["gemini", argon.id, "3p"])
+    #expect(unknown.panelGroups.map(\.id) == ["gemini", argon.id])
     let menu = MenuBarPresentation(
         provider: .antigravity, antigravityEnabled: true, antigravityAvailable: true,
         selectedGroupID: argon.id, mode: .both, codexSnapshot: .preview, antigravitySnapshot: unknown,
@@ -123,15 +95,12 @@ func argonSafePresentationAndFallback() throws {
     #expect(!menu.detail.contains("37%"))
 
     let denied = AntigravityQuotaSnapshot(
-        fetchedAt: base.fetchedAt, groups: base.groups + [argon],
-        thirdPartyAvailability: .available, argonAvailability: .unavailable)
-    #expect(denied.panelGroups.map(\.id) == ["gemini", "3p"])
+        fetchedAt: base.fetchedAt, groups: base.groups + [argon], argonAvailability: .unavailable)
+    #expect(denied.panelGroups.map(\.id) == ["gemini"])
     #expect(denied.panelGroup(id: argon.id)?.id == "gemini")
-    #expect(denied.panelGroup(id: "3p")?.id == "3p")
 
     // Ultra-style shared quota must not invent a second Argon pool.
     let shared = AntigravityQuotaSnapshot(
-        fetchedAt: base.fetchedAt, groups: base.groups,
-        thirdPartyAvailability: .available, argonAvailability: .available)
-    #expect(shared.panelGroups.map(\.id) == ["gemini", "3p"])
+        fetchedAt: base.fetchedAt, groups: base.groups, argonAvailability: .available)
+    #expect(shared.panelGroups.map(\.id) == ["gemini"])
 }

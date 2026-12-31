@@ -6,7 +6,6 @@
 "quota.seven_day" = "7 days";
 "quota.accessibility_format" = "%@, %d%% left, %@";
 "antigravity.group.gemini" = "Gemini Models";
-"antigravity.group.third_party" = "Claude Models";
 
 "reset.accessibility_unavailable" = "Usage Resets temporarily unavailable";
 "reset.expiry_unavailable" = "Expiry details unavailable";
@@ -97,7 +96,6 @@
 "settings.custom_interval" = "Custom interval";
 "settings.menu_bar_source" = "Provider";
 "settings.antigravity_group" = "Antigravity group";
-"settings.antigravity_unavailable" = "Unavailable";
 "settings.menu_bar_windows" = "Shows";
 "settings.menu_bar_quota_5h" = "5 hours";
 "settings.menu_bar_quota_7d" = "7 days";
@@ -190,8 +188,6 @@
 "claude.subscription.reported" = "Subscription reported by Claude CLI";
 
 "antigravity.group.quota_title" = "%@ quota";
-"antigravity.models.unavailable" = "No third-party models are available for this account.";
-"antigravity.models.unknown" = "Third-party model access has not been confirmed.";
 "antigravity.quota.missing" = "No quota was returned for this group. Try refreshing.";
 "antigravity.quota.no_reset_time" = "No reset time reported";
 "antigravity.argon.separate_weekly" = "Independent weekly quota";

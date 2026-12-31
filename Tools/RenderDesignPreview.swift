@@ -31,9 +31,7 @@ struct RenderDesignPreview {
         UserDefaults.standard.set(provider.rawValue, forKey: DefaultsKey.menuBarProvider)
         if provider == .antigravity {
             let argon = CommandLine.arguments.contains { $0.hasPrefix("--ag-state=argon") }
-            let groupID =
-                argon
-                ? AntigravityQuotaTab.argon.rawValue : CommandLine.arguments.contains("--ag-claude") ? "3p" : "gemini"
+            let groupID = (argon ? AntigravityQuotaTab.argon : .gemini).rawValue
             UserDefaults.standard.set(
                 groupID,
                 forKey: DefaultsKey.panelAntigravityGroup)
@@ -80,7 +78,7 @@ struct RenderDesignPreview {
             let rows = [82, 93, 12, 34, 44, 88].enumerated().map { index, percent in
                 WidgetQuotaRow(
                     id: "sample/\(index)", providerID: ["codex", "claudeCode", "antigravity"][index / 2],
-                    title: ["Codex", "Claude Code", "Antigravity · Claude"][index / 2],
+                    title: ["Codex", "Claude Code", "Antigravity · Gemini"][index / 2],
                     window: index % 2 == 0 ? "5h" : "7d",
                     remainingPercent: percent, resetsAt: now.addingTimeInterval(expired ? -1 : 3_600),
                     fetchedAt: now.addingTimeInterval(stale ? -2_000 : 0), historical: stale)
@@ -216,8 +214,14 @@ struct RenderDesignPreview {
     /// Synthetic states only; uses the production renderer, never live provider reads.
     private static func menuBarMatrix(colorScheme: ColorScheme) -> some View {
         let ag = AntigravityQuotaSnapshot.preview
-        let onlyGemini = AntigravityQuotaSnapshot(
-            fetchedAt: ag.fetchedAt, groups: [ag.groups[0]], thirdPartyAvailability: .unavailable)
+        let argon = AntigravityQuotaTab.argon
+        let withArgon = AntigravityQuotaSnapshot(
+            fetchedAt: ag.fetchedAt,
+            groups: ag.groups + [
+                .init(
+                    id: argon.rawValue, displayName: "Gemini 4 Argon", fiveHour: nil,
+                    sevenDay: .init(kind: .sevenDay, remainingPercent: 37, resetsAt: nil))
+            ], argonAvailability: .available)
         let unknown = AntigravityQuotaSnapshot(
             fetchedAt: ag.fetchedAt,
             groups: [
@@ -240,8 +244,8 @@ struct RenderDesignPreview {
             ("Codex · two windows", value(.codex)),
             ("Codex · weekly only", value(.codex, codex: sparseCodexSnapshot)),
             ("Gemini · awake off", value(.antigravity, awake: false)),
-            (AntigravityQuotaTab.thirdParty.title, value(.antigravity, group: "3p")),
-            ("Removed Claude → Gemini", value(.antigravity, group: "3p", snapshot: onlyGemini)),
+            (argon.title, value(.antigravity, group: argon.rawValue, snapshot: withArgon)),
+            ("Saved Claude choice → Gemini", value(.antigravity, group: "3p")),
             ("Unknown pool · 100% / 0%", value(.antigravity, snapshot: unknown)),
             ("Codex · no data", value(.codex, codex: nil)),
             ("Antigravity · no data", value(.antigravity, snapshot: nil))

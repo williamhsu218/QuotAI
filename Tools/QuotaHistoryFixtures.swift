@@ -6,7 +6,7 @@ enum QuotaHistoryFixtures {
         let now = Date()
         let sources: [(QuotaProvider, String, String, String, Double)] = [
             (.codex, "Codex", "codex", "", 0.42), (.claudeCode, "Claude Code", "claude", "", 1.25),
-            (.antigravity, "Antigravity", "gemini", "Gemini", 0.5), (.antigravity, "Antigravity", "3p", "Claude", 0.7)
+            (.antigravity, "Antigravity", "gemini", "Gemini", 0.5)
         ]
         let step = Double(minutesApart) * 60
         let count = Int(30 * 86_400 / step)

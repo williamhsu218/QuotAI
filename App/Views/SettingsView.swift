@@ -169,7 +169,7 @@ private struct GeneralSettingsView: View {
                             Text(registry.plugin(for: provider)?.descriptor.title ?? provider.displayName).tag(provider)
                         }
                     }
-                    if effectiveProvider == .antigravity { groupPicker }
+                    if effectiveProvider == .antigravity, groups.count > 1 { groupPicker }
                 }
                 Picker(L10n.text("settings.menu_bar_windows", fallback: "Shows"), selection: $displayMode) {
                     Text(L10n.text("settings.menu_bar_quota_both", fallback: "5 hours and 7 days"))
@@ -203,14 +203,10 @@ private struct GeneralSettingsView: View {
                 get: { model.antigravity.snapshot?.group(id: menuBarGroupID)?.id ?? menuBarGroupID },
                 set: { menuBarGroupID = $0 })
         ) {
-            if groups.isEmpty {
-                Text(L10n.text("settings.antigravity_unavailable", fallback: "Unavailable")).tag(menuBarGroupID)
-            }
             ForEach(groups) { group in
                 Text(AntigravityQuotaTab(rawValue: group.id)?.title ?? group.localizedDisplayName).tag(group.id)
             }
         }
-        .disabled(groups.count < 2)
     }
 
     private var presentation: MenuBarPresentation {

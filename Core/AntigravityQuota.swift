@@ -113,17 +113,16 @@ public struct ProviderAvailability: Equatable, Sendable {
     }
 }
 
+/// The pools QuotAI shows. The CLI also reports a third-party pool, which the parser drops.
 public enum AntigravityQuotaTab: String, CaseIterable, Identifiable, Sendable {
     case gemini
     case argon = "gemini-argon-wtu"
-    case thirdParty = "3p"
 
     public var id: String { rawValue }
     public var title: String {
         switch self {
         case .gemini: "Gemini"
         case .argon: "Argon"
-        case .thirdParty: "Claude"
         }
     }
 }
@@ -163,11 +162,6 @@ public struct AntigravityQuotaGroup: Codable, Equatable, Identifiable, Sendable 
             L10n.text("antigravity.group.gemini", fallback: "Gemini Models")
         case AntigravityQuotaTab.argon.rawValue:
             "Gemini 4 Argon"
-        case "3p":
-            L10n.text(
-                "antigravity.group.third_party",
-                fallback: "Claude Models"
-            )
         default:
             displayName
         }
@@ -186,35 +180,29 @@ public struct AntigravityQuotaSnapshot: Codable, Equatable, Sendable {
     public let fetchedAt: Date
     public let groups: [AntigravityQuotaGroup]
     public let subscriptionPlan: SubscriptionPlan?
-    public let thirdPartyAvailability: AntigravityModelAvailability
     public let argonAvailability: AntigravityModelAvailability
 
     public init(
         fetchedAt: Date,
         groups: [AntigravityQuotaGroup],
         subscriptionPlan: SubscriptionPlan? = nil,
-        thirdPartyAvailability: AntigravityModelAvailability = .unknown,
         argonAvailability: AntigravityModelAvailability = .unknown
     ) {
         self.fetchedAt = fetchedAt
         self.groups = groups
         self.subscriptionPlan = subscriptionPlan
-        self.thirdPartyAvailability = thirdPartyAvailability
         self.argonAvailability = argonAvailability
     }
 
     public func withSubscriptionPlan(_ plan: SubscriptionPlan?) -> AntigravityQuotaSnapshot {
-        withMetadata(plan: plan, thirdParty: thirdPartyAvailability, argon: argonAvailability)
+        withMetadata(plan: plan, argon: argonAvailability)
     }
 
-    func withMetadata(
-        plan: SubscriptionPlan?, thirdParty: AntigravityModelAvailability, argon: AntigravityModelAvailability
-    ) -> AntigravityQuotaSnapshot {
+    func withMetadata(plan: SubscriptionPlan?, argon: AntigravityModelAvailability) -> AntigravityQuotaSnapshot {
         AntigravityQuotaSnapshot(
             fetchedAt: fetchedAt,
             groups: groups,
             subscriptionPlan: plan,
-            thirdPartyAvailability: thirdParty,
             argonAvailability: argon
         )
     }
@@ -222,29 +210,15 @@ public struct AntigravityQuotaSnapshot: Codable, Equatable, Sendable {
     /// Only presentation-safe values may reach the panel, settings or menu bar.
     /// Unknown entitlement keeps the selection, but suppresses protected pool numbers.
     public var displayGroups: [AntigravityQuotaGroup] {
-        var result = groups.compactMap { group -> AntigravityQuotaGroup? in
-            if group.id == AntigravityQuotaTab.argon.rawValue {
-                switch argonAvailability {
-                case .unavailable: return nil
-                case .available: return group
-                case .unknown:
-                    return .init(id: group.id, displayName: group.displayName, fiveHour: nil, sevenDay: nil)
-                }
-            }
-            guard group.id == "3p" else { return group }
-            switch thirdPartyAvailability {
+        groups.compactMap { group in
+            guard group.id == AntigravityQuotaTab.argon.rawValue else { return group }
+            switch argonAvailability {
             case .unavailable: return nil
             case .available: return group
-            case .unknown: return Self.thirdPartyPlaceholder
+            case .unknown:
+                return .init(id: group.id, displayName: group.displayName, fiveHour: nil, sevenDay: nil)
             }
         }
-        if thirdPartyAvailability != .unavailable,
-            !result.contains(where: { $0.id == "3p" }),
-            thirdPartyAvailability == .available || groups.contains(where: { $0.id == "gemini" })
-        {
-            result.append(Self.thirdPartyPlaceholder)
-        }
-        return result
     }
 
     public var panelGroups: [AntigravityQuotaGroup] {
@@ -254,25 +228,7 @@ public struct AntigravityQuotaSnapshot: Codable, Equatable, Sendable {
         }
     }
 
-    public var thirdPartyStatusMessage: String? {
-        switch thirdPartyAvailability {
-        case .available: nil
-        case .unavailable:
-            L10n.text(
-                "antigravity.models.unavailable", fallback: "No third-party models are available for this account.")
-        case .unknown:
-            L10n.text(
-                "antigravity.models.unknown", fallback: "Third-party model access could not be read. Try refreshing.")
-        }
-    }
-
-    public func modelAccessIsUnknown(for groupID: String) -> Bool {
-        (groupID == "3p" && thirdPartyAvailability == .unknown)
-            || (groupID == AntigravityQuotaTab.argon.rawValue && argonAvailability == .unknown)
-    }
-
     public func modelStatusMessage(for groupID: String) -> String? {
-        if groupID == "3p" { return thirdPartyStatusMessage }
         guard groupID == AntigravityQuotaTab.argon.rawValue else { return nil }
         switch argonAvailability {
         case .available: return nil
@@ -292,13 +248,9 @@ public struct AntigravityQuotaSnapshot: Codable, Equatable, Sendable {
             ?? displayed.first
     }
 
-    /// Never label an unknown pool as Gemini or Claude.
+    /// Never label an unknown pool as Gemini.
     public func panelGroup(id: String?) -> AntigravityQuotaGroup? {
         panelGroups.first { $0.id == id } ?? panelGroups.first
-    }
-
-    private static var thirdPartyPlaceholder: AntigravityQuotaGroup {
-        .init(id: "3p", displayName: "Claude Models", fiveHour: nil, sevenDay: nil)
     }
 }
 
@@ -344,13 +296,11 @@ public enum AntigravityQuotaParser {
             AntigravityQuotaTab(rawValue: $0.id) != nil
         }
         guard !groups.isEmpty else { throw AntigravityQuotaParserError.missingRecognizableQuotas }
-        let access = AntigravityModelAccessParser.cliAvailability(data: modelList)
         return AntigravityQuotaSnapshot(
             fetchedAt: fetchedAt,
             groups: groups,
             subscriptionPlan: report.command.data.subscriptionPlan,
-            thirdPartyAvailability: access.thirdParty,
-            argonAvailability: access.argon
+            argonAvailability: AntigravityModelAccessParser.argonAvailability(cliModelList: modelList)
         )
     }
 
@@ -606,25 +556,9 @@ public extension AntigravityQuotaSnapshot {
                         remainingPercent: 61,
                         resetsAt: now.addingTimeInterval(4.6 * 86_400)
                     )
-                ),
-                AntigravityQuotaGroup(
-                    id: "3p",
-                    displayName: "Claude and GPT models",
-                    description: nil,
-                    fiveHour: QuotaWindow(
-                        kind: .fiveHour,
-                        remainingPercent: 44,
-                        resetsAt: now.addingTimeInterval(3 * 3_600 + 18 * 60)
-                    ),
-                    sevenDay: QuotaWindow(
-                        kind: .sevenDay,
-                        remainingPercent: 28,
-                        resetsAt: now.addingTimeInterval(2.7 * 86_400)
-                    )
                 )
             ],
-            subscriptionPlan: SubscriptionPlan(identifier: "g1-pro-tier"),
-            thirdPartyAvailability: .available
+            subscriptionPlan: SubscriptionPlan(identifier: "g1-pro-tier")
         )
     }()
 }

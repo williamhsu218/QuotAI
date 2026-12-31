@@ -68,8 +68,8 @@ struct DesignPreviewApp: App {
                 UserDefaults.standard.set(QuotaProvider.antigravity.rawValue, forKey: key)
             }
             for key in [DefaultsKey.panelAntigravityGroup, DefaultsKey.menuBarAntigravityGroup] {
-                UserDefaults.standard.set(
-                    agScenario.hasPrefix("argon") ? AntigravityQuotaTab.argon.rawValue : "3p", forKey: key)
+                let tab: AntigravityQuotaTab = agScenario.hasPrefix("argon") ? .argon : .gemini
+                UserDefaults.standard.set(tab.rawValue, forKey: key)
             }
         }
         _antigravityStore = State(

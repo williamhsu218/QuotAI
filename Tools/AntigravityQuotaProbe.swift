@@ -17,7 +17,7 @@ private actor DelayedResponse {
         await withCheckedContinuation { continuation = $0 }
     }
     func finish() {
-        continuation?.resume(returning: AntigravityQuotaFixtures.snapshot("denied"))
+        continuation?.resume(returning: AntigravityQuotaFixtures.snapshot("available"))
         continuation = nil
     }
     var isWaiting: Bool { continuation != nil }
@@ -34,14 +34,12 @@ struct AntigravityQuotaProbe {
         if CommandLine.arguments.contains("--live") {
             let quota = try await AntigravityQuotaClient().fetch()
             let snapshot: AntigravityQuotaSnapshot
-            if let models = try? await AntigravityCLI.fetchModelAccess() {
-                snapshot = quota.withMetadata(
-                    plan: quota.subscriptionPlan, thirdParty: models.thirdParty, argon: models.argon)
+            if let argon = try? await AntigravityCLI.fetchArgonAvailability() {
+                snapshot = quota.withMetadata(plan: quota.subscriptionPlan, argon: argon)
             } else {
                 snapshot = quota
             }
             let summary: [String: Any] = [
-                "thirdPartyAvailability": snapshot.thirdPartyAvailability.rawValue,
                 "argonAvailability": snapshot.argonAvailability.rawValue,
                 "displayGroups": snapshot.displayGroups.map { group in
                     [
@@ -69,45 +67,40 @@ struct AntigravityQuotaProbe {
         for key in keys { defaults.set("3p", forKey: key) }
         let responses = Responses([
             .success(AntigravityQuotaFixtures.snapshot("available")), .failure(.unavailable),
-            .success(AntigravityQuotaFixtures.snapshot("unknown")),
-            .success(AntigravityQuotaFixtures.snapshot("denied")),
             .success(AntigravityQuotaFixtures.snapshot("exhausted")),
             .success(AntigravityQuotaFixtures.snapshot("available"))
         ])
         let store = AntigravityUsageStore(
             defaults: defaults, fetchSnapshot: { try await responses.next() },
-            fetchCLIModelAccess: { throw AntigravityQuotaClientError.cliUnavailable },
+            fetchArgonAvailability: { throw AntigravityQuotaClientError.cliUnavailable },
             fetchCLISubscriptionPlan: { nil }, cliExecutableIdentity: { nil }, installationDetector: { true })
         store.start()
         for _ in 0..<100 where store.phase == .idle || store.phase == .loading {
             try await Task.sleep(for: .milliseconds(10))
         }
         try require(store.phase == .ready, "Initial live-style refresh failed")
-        try require(store.snapshot?.group(id: "3p")?.fiveHour?.remainingPercent == 44, "Available pool lost its quota")
+        try require(store.snapshot?.panelGroups.map(\.id) == ["gemini"], "The panel shows more than Gemini")
+        try require(
+            store.snapshot?.group(id: "3p")?.fiveHour?.remainingPercent == 76,
+            "A saved third-party choice did not display Gemini")
         await store.refresh()
         try require(store.snapshot == nil, "A failed refresh retained old quota")
         guard case .failed = store.phase else { throw ProbeFailure.assertion("Missing failure state") }
         try require(keys.allSatisfy { defaults.string(forKey: $0) == "3p" }, "Failure changed preferences")
         await store.refresh()
-        try require(store.snapshot?.group(id: "3p")?.orderedQuotas.isEmpty == true, "Unknown permission exposed quota")
-        try require(keys.allSatisfy { defaults.string(forKey: $0) == "3p" }, "Unknown permission caused fallback")
-        await store.refresh()
-        try require(store.snapshot?.panelGroups.map(\.id) == ["gemini"], "Denied pool is visible")
-        try require(store.snapshot?.panelGroup(id: "3p")?.id == "gemini", "Denied selection did not display Gemini")
-        try require(keys.allSatisfy { defaults.string(forKey: $0) == "3p" }, "Denial rewrote saved selections")
-        await store.refresh()
-        try require(store.snapshot?.panelGroups.count == 2, "Exhaustion hid the third-party tab")
-        try require(store.snapshot?.group(id: "3p")?.isExhausted == true, "Exhaustion state is missing")
+        try require(store.snapshot?.group(id: "gemini")?.isExhausted == true, "Exhaustion state is missing")
         await store.refresh()
         try require(
-            store.snapshot?.group(id: "3p")?.fiveHour?.remainingPercent == 44, "Read recovery did not restore quota")
+            store.snapshot?.group(id: "gemini")?.fiveHour?.remainingPercent == 76, "Read recovery did not restore quota"
+        )
+        try require(keys.allSatisfy { defaults.string(forKey: $0) == "3p" }, "A refresh rewrote saved selections")
         store.stop()
         try require(store.snapshot == nil && store.phase == .idle, "Stop retained data")
 
         let delayed = DelayedResponse()
         let stopped = AntigravityUsageStore(
             defaults: defaults, fetchSnapshot: { await delayed.fetch() },
-            fetchCLIModelAccess: { throw AntigravityQuotaClientError.cliUnavailable },
+            fetchArgonAvailability: { throw AntigravityQuotaClientError.cliUnavailable },
             fetchCLISubscriptionPlan: { nil }, cliExecutableIdentity: { nil }, installationDetector: { true })
         for key in keys { defaults.set("3p", forKey: key) }
         stopped.start()
@@ -119,7 +112,7 @@ struct AntigravityQuotaProbe {
         await delayed.finish()
         try await Task.sleep(for: .milliseconds(30))
         try require(stopped.snapshot == nil && stopped.phase == .idle, "Late result escaped stop generation")
-        try require(keys.allSatisfy { defaults.string(forKey: $0) == "3p" }, "Late denial overwrote preferences")
+        try require(keys.allSatisfy { defaults.string(forKey: $0) == "3p" }, "Late result overwrote preferences")
 
         let argonResponses = Responses([
             .success(AntigravityQuotaFixtures.snapshot("argon")), .failure(.unavailable),
@@ -132,7 +125,7 @@ struct AntigravityQuotaProbe {
         for key in keys { defaults.set(AntigravityQuotaTab.argon.rawValue, forKey: key) }
         let argon = AntigravityUsageStore(
             defaults: defaults, fetchSnapshot: { try await argonResponses.next() },
-            fetchCLIModelAccess: { throw AntigravityQuotaClientError.cliUnavailable },
+            fetchArgonAvailability: { throw AntigravityQuotaClientError.cliUnavailable },
             fetchCLISubscriptionPlan: { nil }, cliExecutableIdentity: { nil }, installationDetector: { true })
         argon.start()
         for _ in 0..<100 where argon.phase == .idle || argon.phase == .loading {
@@ -168,10 +161,10 @@ struct AntigravityQuotaProbe {
                 && keys.allSatisfy { defaults.string(forKey: $0) == AntigravityQuotaTab.argon.rawValue },
             "Argon denial did not display Gemini or rewrote saved selections")
         await argon.refresh()
-        try require(argon.snapshot?.panelGroups.count == 3, "Argon access recovery did not restore all pools")
+        try require(argon.snapshot?.panelGroups.count == 2, "Argon access recovery did not restore all pools")
         argon.stop()
         print(
-            "PASS: success, failure, unknown access, display-only denial fallback, exhaustion, recovery, stop, late result; isolated defaults only"
+            "PASS: success, failure, display-only fallback of a third-party choice, exhaustion, recovery, stop, late result; isolated defaults only"
         )
         print(
             "PASS: Argon weekly-only, failure, unknown, exhaustion, shared-pool, denial and recovery; isolated defaults only"

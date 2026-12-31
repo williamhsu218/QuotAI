@@ -6,7 +6,6 @@
 "quota.seven_day" = "7 天";
 "quota.accessibility_format" = "%@，剩余 %d%%，%@";
 "antigravity.group.gemini" = "Gemini 模型";
-"antigravity.group.third_party" = "Claude 模型";
 
 "reset.accessibility_unavailable" = "额度重置信息暂不可用";
 "reset.expiry_unavailable" = "过期明细暂不可用";
@@ -97,7 +96,6 @@
 "settings.custom_interval" = "自定义间隔";
 "settings.menu_bar_source" = "显示哪家";
 "settings.antigravity_group" = "Antigravity 模型组";
-"settings.antigravity_unavailable" = "暂不可用";
 "settings.menu_bar_windows" = "显示内容";
 "settings.menu_bar_quota_5h" = "5 小时";
 "settings.menu_bar_quota_7d" = "7 天";
@@ -190,8 +188,6 @@
 "claude.subscription.reported" = "Claude CLI 报告的订阅套餐";
 
 "antigravity.group.quota_title" = "%@ 额度";
-"antigravity.models.unavailable" = "当前账号暂无可用第三方模型。";
-"antigravity.models.unknown" = "尚未确认第三方模型是否可用。";
 "antigravity.quota.missing" = "未能获取此组额度，请刷新重试。";
 "antigravity.quota.no_reset_time" = "未提供重置时间";
 "antigravity.argon.separate_weekly" = "独立周额度";

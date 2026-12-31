@@ -25,13 +25,14 @@ func menuBarSelectedGroup() {
     let gemini = presentation()
     #expect(gemini.icon == .antigravity)
     #expect(gemini.lines == ["5h 76%", "7d 61%"])
-    let thirdParty = presentation(groupID: "3p")
-    #expect(thirdParty.icon == .antigravity)
-    #expect(thirdParty.groupID == "3p")
-    #expect(thirdParty.lines == ["5h 44%", "7d 28%"])
-    #expect(thirdParty.detail.contains("44%"))
-    #expect(!thirdParty.detail.contains("76%"))
-    let codex = presentation(provider: .codex, groupID: "3p")
+    let argonID = AntigravityQuotaTab.argon.rawValue
+    let argon = presentation(groupID: argonID, antigravity: antigravitySnapshotWithArgon())
+    #expect(argon.icon == .antigravity)
+    #expect(argon.groupID == argonID)
+    #expect(argon.lines == ["7d 37%"])
+    #expect(argon.detail.contains("37%"))
+    #expect(!argon.detail.contains("61%"))
+    let codex = presentation(provider: .codex, groupID: argonID)
     #expect(codex.icon == .codex)
     #expect(codex.groupID == nil)
     #expect(codex.lines == UsageSnapshot.preview.menuBarLines(for: .both))
@@ -39,12 +40,12 @@ func menuBarSelectedGroup() {
 
 @Test("Missing selection resolves icon, group, numbers and description together")
 func menuBarMissingSelection() {
-    let snapshot = AntigravityQuotaSnapshot.preview
+    let snapshot = antigravitySnapshotWithArgon()
     for group in snapshot.groups {
         let onlyGroup = AntigravityQuotaSnapshot(
-            fetchedAt: snapshot.fetchedAt, groups: [group],
-            thirdPartyAvailability: group.id == "gemini" ? .unavailable : .available)
-        for savedID: String? in [nil, "", "removed", group.id == "gemini" ? "3p" : "gemini"] {
+            fetchedAt: snapshot.fetchedAt, groups: [group], argonAvailability: .available)
+        let other = snapshot.groups.first { $0.id != group.id }?.id
+        for savedID: String? in [nil, "", "removed", "3p", other] {
             let value = presentation(groupID: savedID, antigravity: onlyGroup)
             #expect(value.groupID == group.id)
             #expect(value.icon == .antigravity)
@@ -104,8 +105,8 @@ func menuBarSparseWindows() {
     let codex = UsageSnapshot(
         fetchedAt: Date(), fiveHour: nil, sevenDay: weekly,
         availableResetCount: 0, resetCredits: [])
-    let group = AntigravityQuotaGroup(id: "3p", displayName: "Claude", fiveHour: nil, sevenDay: weekly)
-    let ag = AntigravityQuotaSnapshot(fetchedAt: Date(), groups: [group], thirdPartyAvailability: .available)
+    let group = AntigravityQuotaGroup(id: "gemini", displayName: "Gemini", fiveHour: nil, sevenDay: weekly)
+    let ag = AntigravityQuotaSnapshot(fetchedAt: Date(), groups: [group])
     for provider in QuotaProvider.allCases {
         #expect(presentation(provider: provider, codex: codex, antigravity: ag).lines == ["7d 100%"])
         #expect(presentation(provider: provider, mode: .fiveHour, codex: codex, antigravity: ag).lines == ["5h --"])
@@ -154,10 +155,10 @@ func menuBarRetiredClaudeProvider() throws {
 func menuBarAvailableQuotaSources() {
     #expect(QuotaProvider.visibleProviders(antigravityVisible: false) == [.codex])
     #expect(QuotaProvider.visibleProviders(antigravityVisible: true) == [.codex, .antigravity])
-    let liveQuota = presentation(provider: .antigravity, groupID: "3p")
+    let liveQuota = presentation(provider: .antigravity)
     #expect(liveQuota.provider == .antigravity)
     #expect(liveQuota.icon == .antigravity)
-    #expect(liveQuota.lines == ["5h 44%", "7d 28%"])
+    #expect(liveQuota.lines == ["5h 76%", "7d 61%"])
 }
 
 @Test("Windows past their reset time never show their old percentage")

@@ -8,7 +8,6 @@ final class AntigravityUsageStore: QuotaProviderStore {
     static let shared = AntigravityUsageStore()
 
     typealias Phase = ProviderPhase
-    typealias ModelAccess = (thirdParty: AntigravityModelAvailability, argon: AntigravityModelAvailability)
 
     private(set) var snapshot: AntigravityQuotaSnapshot?
     private(set) var phase: Phase = .idle
@@ -17,7 +16,7 @@ final class AntigravityUsageStore: QuotaProviderStore {
     private(set) var isManualRefreshOnly: Bool
 
     @ObservationIgnored private let fetchSnapshot: @Sendable () async throws -> AntigravityQuotaSnapshot
-    @ObservationIgnored private let fetchCLIModelAccess: @Sendable () async throws -> ModelAccess
+    @ObservationIgnored private let fetchArgonAvailability: @Sendable () async throws -> AntigravityModelAvailability
     @ObservationIgnored private let fetchCLISubscriptionPlan: @Sendable () async throws -> SubscriptionPlan?
     @ObservationIgnored private let cliModelRefreshInterval: TimeInterval
     @ObservationIgnored private let cliPlanRefreshInterval: TimeInterval
@@ -33,7 +32,7 @@ final class AntigravityUsageStore: QuotaProviderStore {
     private(set) var awaitingCLISignIn = false
     @ObservationIgnored private var cliScope: CLIQuotaScope?
     @ObservationIgnored private var cliQuota: AntigravityQuotaSnapshot?
-    @ObservationIgnored private var cliModelAccess = MetadataCache<ModelAccess>()
+    @ObservationIgnored private var cliArgonAccess = MetadataCache<AntigravityModelAvailability>()
     @ObservationIgnored private var cliSubscription = MetadataCache<SubscriptionPlan>()
     @ObservationIgnored private var cliMetadataTask: (task: Task<Void, Never>, isManual: Bool)?
     @ObservationIgnored private let previewMode: Bool
@@ -51,8 +50,8 @@ final class AntigravityUsageStore: QuotaProviderStore {
         fetchSnapshot: @escaping @Sendable () async throws -> AntigravityQuotaSnapshot = {
             try await AntigravityQuotaClient.shared.fetch()
         },
-        fetchCLIModelAccess: @escaping @Sendable () async throws -> ModelAccess = {
-            try await AntigravityCLI.fetchModelAccess()
+        fetchArgonAvailability: @escaping @Sendable () async throws -> AntigravityModelAvailability = {
+            try await AntigravityCLI.fetchArgonAvailability()
         },
         fetchCLISubscriptionPlan: @escaping @Sendable () async throws -> SubscriptionPlan? = {
             try await AntigravityCLI.fetchSubscriptionPlan()
@@ -70,7 +69,7 @@ final class AntigravityUsageStore: QuotaProviderStore {
         self.previewMode = previewMode
         self.defaults = defaults
         self.fetchSnapshot = fetchSnapshot
-        self.fetchCLIModelAccess = fetchCLIModelAccess
+        self.fetchArgonAvailability = fetchArgonAvailability
         self.fetchCLISubscriptionPlan = fetchCLISubscriptionPlan
         self.cliModelRefreshInterval = cliModelRefreshInterval
         self.cliPlanRefreshInterval = cliPlanRefreshInterval
@@ -267,12 +266,10 @@ final class AntigravityUsageStore: QuotaProviderStore {
 
     private func publishCLIQuota(at now: Date) {
         guard let quota = cliQuota else { return }
-        let access = cliModelAccess.freshValue(at: now)
         snapshot = quota.withMetadata(
             plan: quota.subscriptionPlan ?? cliSubscription.freshValue(at: now),
-            thirdParty: quota.thirdPartyAvailability == .unknown
-                ? access?.thirdParty ?? .unknown : quota.thirdPartyAvailability,
-            argon: quota.argonAvailability == .unknown ? access?.argon ?? .unknown : quota.argonAvailability)
+            argon: quota.argonAvailability == .unknown
+                ? cliArgonAccess.freshValue(at: now) ?? .unknown : quota.argonAvailability)
         // The CLI quota reply has no account identifier. Model metadata comes
         // from a separate command and must not rewrite a saved pool choice.
     }
@@ -284,12 +281,14 @@ final class AntigravityUsageStore: QuotaProviderStore {
         }
         guard cliMetadataTask == nil, let quota = cliQuota else { return }
         let now = metadataNow()
+        // The model list only decides whether a reported Argon pool may be shown.
         let needsModels =
-            (quota.thirdPartyAvailability == .unknown || quota.argonAvailability == .unknown)
-            && (force || now >= cliModelAccess.nextQuery)
+            quota.argonAvailability == .unknown
+            && quota.groups.contains { $0.id == AntigravityQuotaTab.argon.rawValue }
+            && (force || now >= cliArgonAccess.nextQuery)
         let needsPlan = quota.subscriptionPlan == nil && (force || now >= cliSubscription.nextQuery)
         guard needsModels || needsPlan else { return }
-        let fetchModels = fetchCLIModelAccess
+        let fetchModels = fetchArgonAvailability
         let fetchPlan = fetchCLISubscriptionPlan
         let task = Task { [weak self] in
             guard let self else { return }
@@ -324,9 +323,9 @@ final class AntigravityUsageStore: QuotaProviderStore {
 
     private func applyCLIMetadata(_ result: MetadataResult, at now: Date) {
         switch result {
-        case .models(let access): cliModelAccess.update(access, until: now.addingTimeInterval(cliModelRefreshInterval))
+        case .models(let access): cliArgonAccess.update(access, until: now.addingTimeInterval(cliModelRefreshInterval))
         case .plan(let plan): cliSubscription.update(plan, until: now.addingTimeInterval(cliPlanRefreshInterval))
-        case .modelsFailed: cliModelAccess.nextQuery = now.addingTimeInterval(min(900, cliModelRefreshInterval))
+        case .modelsFailed: cliArgonAccess.nextQuery = now.addingTimeInterval(min(900, cliModelRefreshInterval))
         case .planFailed: cliSubscription.nextQuery = now.addingTimeInterval(min(900, cliPlanRefreshInterval))
         }
         publishCLIQuota(at: now)
@@ -337,7 +336,7 @@ final class AntigravityUsageStore: QuotaProviderStore {
         cliMetadataTask = nil
         cliScope = nil
         cliQuota = nil
-        cliModelAccess = .init()
+        cliArgonAccess = .init()
         cliSubscription = .init()
     }
 
@@ -369,7 +368,7 @@ final class AntigravityUsageStore: QuotaProviderStore {
     }
 
     private enum MetadataResult: Sendable {
-        case models(ModelAccess)
+        case models(AntigravityModelAvailability)
         case plan(SubscriptionPlan?)
         case modelsFailed
         case planFailed

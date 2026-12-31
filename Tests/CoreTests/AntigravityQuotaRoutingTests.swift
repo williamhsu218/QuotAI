@@ -47,15 +47,14 @@ func antigravityCLIVersionCheckCachesByExecutable() async throws {
 
     try writeExecutable(version: "1.5.13")
     let original = try #require(AntigravityCLI.ExecutableIdentity(executable: executable))
-    let models = try await AntigravityCLI.fetchModelAccess(executable: executable)
-    #expect(models.thirdParty == .available && models.argon == .available)
-    _ = try await AntigravityCLI.fetchModelAccess(executable: executable)
+    #expect(try await AntigravityCLI.fetchArgonAvailability(executable: executable) == .available)
+    _ = try await AntigravityCLI.fetchArgonAvailability(executable: executable)
     #expect(try String(contentsOf: versionCalls, encoding: .utf8) == "probe\n")
 
     try writeExecutable(version: "1.5.12")
     #expect(AntigravityCLI.ExecutableIdentity(executable: executable) != original)
     await #expect(throws: AntigravityQuotaClientError.cliUnavailable) {
-        try await AntigravityCLI.fetchModelAccess(executable: executable)
+        try await AntigravityCLI.fetchArgonAvailability(executable: executable)
     }
     #expect(try String(contentsOf: versionCalls, encoding: .utf8) == "probe\nprobe\n")
 }

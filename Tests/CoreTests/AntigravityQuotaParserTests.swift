@@ -30,15 +30,27 @@ private func cliQuotaReport(command: String = "usage", turns: Int = 0, tokens: I
 func parsesAntigravityCLIQuota() throws {
     let models = Data("gemini-4-argon-high\tGemini 4 Argon\ngpt-oss-120b-medium\tGPT-OSS\n".utf8)
     let snapshot = try AntigravityQuotaParser.parseCLIReport(cliQuotaReport(), modelList: models)
-    #expect(snapshot.panelGroups.map(\.id) == ["gemini", "gemini-argon-wtu", "3p"])
+    #expect(snapshot.panelGroups.map(\.id) == ["gemini", "gemini-argon-wtu"])
     #expect(snapshot.panelGroup(id: "gemini")?.fiveHour?.remainingPercent == 42)
     #expect(
         snapshot.panelGroup(id: "gemini")?.fiveHour?.resetsAt
             == ISO8601DateFormatter().date(from: "2026-08-20T13:05:00Z"))
     #expect(snapshot.panelGroup(id: "gemini-argon-wtu")?.orderedQuotas.map(\.kind) == [.sevenDay])
-    #expect(snapshot.panelGroup(id: "3p")?.fiveHour?.remainingPercent == 0)
-    #expect(snapshot.panelGroup(id: "3p")?.isExhausted == true)
-    #expect(snapshot.panelGroup(id: "3p")?.sevenDay == nil)
+}
+
+@Test("A disabled Antigravity bucket is not shown as quota")
+func ignoresDisabledAntigravityBucket() throws {
+    let report = antigravityCLIUsageReport(
+        groups: #"""
+            [{"name":"Gemini Models","buckets":[
+              {"id":"gemini-5h","window":"5h","remaining_fraction":0},
+              {"id":"gemini-weekly","window":"weekly","remaining_fraction":1,"disabled":true}
+            ]}]
+            """#)
+    let gemini = try #require(
+        try AntigravityQuotaParser.parseCLIReport(report, modelList: nil).panelGroup(id: "gemini"))
+    #expect(gemini.fiveHour?.remainingPercent == 0 && gemini.isExhausted)
+    #expect(gemini.sevenDay == nil)
 }
 
 @Test("Antigravity CLI full quota with an epoch reset stays current")
@@ -51,34 +63,33 @@ func antigravityCLIEpochReset() throws {
           "usage":{"input_tokens":0,"output_tokens":0,"thinking_tokens":0,"cache_read_tokens":0,"total_tokens":0},
           "command":{"name":"usage","data":{"groups":[
             {"name":"Gemini Models","buckets":[
-              {"id":"gemini-5h","window":"5h","remaining_fraction":1,"reset_time":"2026-11-26T06:30:00Z"}
+              {"id":"gemini-5h","window":"5h","remaining_fraction":1,"reset_time":"1970-01-01T00:00:00Z"},
+              {"id":"gemini-weekly","window":"weekly","remaining_fraction":1,"reset_time":"1970-01-01T00:00:00.000Z"}
             ]},
-            {"name":"Claude and GPT models","buckets":[
-              {"id":"3p-5h","window":"5h","remaining_fraction":1,"reset_time":"1970-01-01T00:00:00Z"},
-              {"id":"3p-weekly","window":"weekly","remaining_fraction":1,"reset_time":"1970-01-01T00:00:00.000Z"}
+            {"name":"Gemini 4 Argon","buckets":[
+              {"id":"gemini-argon-wtu-weekly","window":"weekly","remaining_fraction":1,"reset_time":"2026-11-26T06:30:00Z"}
             ]}
           ]}}
         }
         """#.utf8)
-    let models = Data("gemini-4-neon-high\tGemini 4 Neon\nclaude-opus-5-5-high\tClaude Opus 5.5\n".utf8)
+    let models = Data("gemini-4-neon-high\tGemini 4 Neon\ngemini-4-argon-high\tGemini 4 Argon\n".utf8)
     let snapshot = try AntigravityQuotaParser.parseCLIReport(report, modelList: models, fetchedAt: now)
-    let claude = try #require(snapshot.panelGroup(id: "3p"))
-    #expect(claude.orderedQuotas.map(\.remainingPercent) == [100, 100])
-    #expect(claude.orderedQuotas.allSatisfy { $0.resetsAt == nil })
-    #expect(claude.menuBarLines(for: .both, now: now) == ["5h 100%", "7d 100%"])
-    #expect(snapshot.panelGroup(id: "gemini")?.fiveHour?.isExpired(at: now) == true)
+    let gemini = try #require(snapshot.panelGroup(id: "gemini"))
+    #expect(gemini.orderedQuotas.map(\.remainingPercent) == [100, 100])
+    #expect(gemini.orderedQuotas.allSatisfy { $0.resetsAt == nil })
+    #expect(gemini.menuBarLines(for: .both, now: now) == ["5h 100%", "7d 100%"])
+    #expect(snapshot.panelGroup(id: "gemini-argon-wtu")?.sevenDay?.isExpired(at: now) == true)
 }
 
-@Test("CLI quota buckets alone do not prove access to Argon or third-party models")
+@Test("A CLI quota bucket alone does not prove access to Argon")
 func antigravityCLIRequiresIndependentModelAccess() throws {
     let models = Data("gemini-4-hydrogen-high\tGemini 4 Hydrogen\n".utf8)
     let denied = try AntigravityQuotaParser.parseCLIReport(cliQuotaReport(), modelList: models)
     #expect(denied.panelGroups.map(\.id) == ["gemini"])
-    #expect(denied.thirdPartyAvailability == .unavailable && denied.argonAvailability == .unavailable)
+    #expect(denied.argonAvailability == .unavailable)
 
     let unknown = try AntigravityQuotaParser.parseCLIReport(cliQuotaReport(), modelList: nil)
-    #expect(unknown.thirdPartyAvailability == .unknown && unknown.argonAvailability == .unknown)
-    #expect(unknown.panelGroup(id: "3p")?.orderedQuotas.isEmpty == true)
+    #expect(unknown.argonAvailability == .unknown)
     #expect(unknown.panelGroup(id: "gemini-argon-wtu")?.orderedQuotas.isEmpty == true)
 }
 
@@ -117,8 +128,8 @@ func antigravityCLIReadsQuotaIndependently() async throws {
     try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
 
     let snapshot = try await AntigravityCLI.fetch(executable: executable)
-    #expect(snapshot.panelGroups.map(\.id) == ["gemini", "gemini-argon-wtu", "3p"])
-    #expect(snapshot.argonAvailability == .unknown && snapshot.thirdPartyAvailability == .unknown)
+    #expect(snapshot.panelGroups.map(\.id) == ["gemini", "gemini-argon-wtu"])
+    #expect(snapshot.argonAvailability == .unknown)
     #expect(!FileManager.default.fileExists(atPath: directory.appendingPathComponent("models.called").path))
 }
 
@@ -257,11 +268,9 @@ func parsesAntigravityQuotaGroups() throws {
     let snapshot = try AntigravityQuotaParser.parseCLIReport(report, modelList: nil, fetchedAt: fetchedAt)
 
     #expect(snapshot.fetchedAt == fetchedAt)
-    #expect(snapshot.groups.map(\.id) == ["gemini", "3p"])
+    #expect(snapshot.groups.map(\.id) == ["gemini"])
     #expect(snapshot.groups[0].fiveHour?.remainingPercent == 82)
     #expect(snapshot.groups[0].sevenDay?.remainingPercent == 61)
-    #expect(snapshot.groups[1].fiveHour?.remainingPercent == 44)
-    #expect(snapshot.groups[1].sevenDay?.remainingPercent == 28)
     #expect(snapshot.groups[0].orderedQuotas.map(\.kind) == [.fiveHour, .sevenDay])
 }
 
@@ -271,9 +280,6 @@ func formatsAntigravityMenuBarLines() {
     #expect(geminiGroup.menuBarLines(for: .both) == ["5h 76%", "7d 61%"])
     #expect(geminiGroup.menuBarLines(for: .fiveHour) == ["5h 76%"])
     #expect(geminiGroup.menuBarLines(for: .sevenDay) == ["7d 61%"])
-
-    let thirdPartyGroup = AntigravityQuotaSnapshot.preview.groups[1]
-    #expect(thirdPartyGroup.menuBarLines(for: .both) == ["5h 44%", "7d 28%"])
 }
 
 @Test("Hides the 5-hour quota when Antigravity group omits it")
@@ -291,16 +297,17 @@ func antigravityOmitsMissingFiveHourWindow() {
 
 @Test("Antigravity quota tabs preserve separate pools and fall back for a missing selection")
 func antigravityQuotaTabSelection() {
-    let snapshot = AntigravityQuotaSnapshot.preview
+    let snapshot = antigravitySnapshotWithArgon()
+    let argonID = AntigravityQuotaTab.argon.rawValue
     #expect(snapshot.panelGroup(id: "gemini")?.fiveHour?.remainingPercent == 76)
-    #expect(snapshot.panelGroup(id: "3p")?.fiveHour?.remainingPercent == 44)
-    #expect(snapshot.panelGroup(id: "3p")?.sevenDay?.remainingPercent == 28)
+    #expect(snapshot.panelGroup(id: argonID)?.fiveHour == nil)
+    #expect(snapshot.panelGroup(id: argonID)?.sevenDay?.remainingPercent == 37)
     #expect(snapshot.panelGroup(id: "removed")?.id == "gemini")
     #expect(snapshot.panelGroup(id: nil)?.id == "gemini")
     #expect(snapshot.panelGroup(id: "")?.id == "gemini")
     let single = AntigravityQuotaSnapshot(
-        fetchedAt: snapshot.fetchedAt, groups: [snapshot.groups[1]], thirdPartyAvailability: .available)
-    #expect(single.panelGroup(id: "gemini")?.id == "3p")
+        fetchedAt: snapshot.fetchedAt, groups: [snapshot.groups[1]], argonAvailability: .available)
+    #expect(single.panelGroup(id: "gemini")?.id == argonID)
     let empty = AntigravityQuotaSnapshot(fetchedAt: snapshot.fetchedAt, groups: [])
     #expect(empty.panelGroup(id: "gemini") == nil)
 }
@@ -314,8 +321,8 @@ func antigravityQuotaTabPreferences() throws {
     defaults.set("3p", forKey: DefaultsKey.panelAntigravityGroup)
     #expect(defaults.string(forKey: DefaultsKey.menuBarAntigravityGroup) == "gemini")
     #expect(defaults.string(forKey: DefaultsKey.panelAntigravityGroup) == "3p")
-    #expect(AntigravityQuotaTab.allCases.map(\.title) == ["Gemini", "Argon", "Claude"])
-    #expect(AntigravityQuotaTab.allCases.map(\.rawValue) == ["gemini", "gemini-argon-wtu", "3p"])
+    #expect(AntigravityQuotaTab.allCases.map(\.title) == ["Gemini", "Argon"])
+    #expect(AntigravityQuotaTab.allCases.map(\.rawValue) == ["gemini", "gemini-argon-wtu"])
 }
 
 @Test("The two quota tabs never substitute an unknown pool for a known model family")
@@ -323,12 +330,12 @@ func antigravityQuotaTabRejectsUnknownPool() {
     let future = AntigravityQuotaGroup(
         id: "future", displayName: "Future models",
         fiveHour: .init(kind: .fiveHour, remainingPercent: 99, resetsAt: nil), sevenDay: nil)
-    let known = AntigravityQuotaSnapshot.preview
+    let known = antigravitySnapshotWithArgon()
     let reordered = AntigravityQuotaSnapshot(
         fetchedAt: known.fetchedAt,
-        groups: [future, known.groups[1], known.groups[0]], thirdPartyAvailability: .available)
+        groups: [future, known.groups[1], known.groups[0]], argonAvailability: .available)
     #expect(reordered.panelGroup(id: "future")?.id == "gemini")
-    #expect(reordered.panelGroup(id: "3p")?.fiveHour?.remainingPercent == 44)
+    #expect(reordered.panelGroup(id: AntigravityQuotaTab.argon.rawValue)?.sevenDay?.remainingPercent == 37)
     let unknownOnly = AntigravityQuotaSnapshot(fetchedAt: known.fetchedAt, groups: [future])
     #expect(unknownOnly.panelGroup(id: "gemini") == nil)
     #expect(unknownOnly.group(id: "future")?.id == "future")  // Menu bar behavior stays intact.
@@ -373,14 +380,13 @@ func parsesDedicatedArgonWeeklyPool() throws {
     let snapshot = try AntigravityQuotaParser.parseCLIReport(report, modelList: models)
     let argonID = "gemini-argon-wtu"
     #expect(snapshot.argonAvailability == .available)
-    #expect(snapshot.panelGroups.map(\.id) == ["gemini", argonID, "3p"])
+    #expect(snapshot.panelGroups.map(\.id) == ["gemini", argonID])
     let argon = try #require(snapshot.panelGroup(id: argonID))
     #expect(argon.id == argonID)
     #expect(argon.fiveHour == nil)
     #expect(argon.sevenDay?.remainingPercent == 37)
     #expect(argon.sevenDay?.resetsAt == ISO8601DateFormatter().date(from: "2026-10-30T02:58:21Z"))
     #expect(snapshot.panelGroup(id: "gemini")?.sevenDay?.remainingPercent == 94)
-    #expect(snapshot.panelGroup(id: "3p")?.sevenDay?.remainingPercent == 82)
     for mode in MenuBarQuotaDisplayMode.allCases {
         let menu = MenuBarPresentation(
             provider: .antigravity, antigravityEnabled: true, antigravityAvailable: true,
