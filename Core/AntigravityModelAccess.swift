@@ -8,19 +8,15 @@ public enum AntigravityModelAvailability: String, Codable, Equatable, Sendable {
 }
 
 public enum AntigravityModelAccessParser {
-    static func cliAvailability(
-        data: Data?
-    ) -> (thirdParty: AntigravityModelAvailability, argon: AntigravityModelAvailability) {
+    static func argonAvailability(cliModelList data: Data?) -> AntigravityModelAvailability {
         guard let data, let ids = cliModelIDs(data), !ids.isEmpty,
             ids.allSatisfy({ !$0.isEmpty && !$0.contains(where: \.isWhitespace) })
-        else { return (.unknown, .unknown) }
+        else { return .unknown }
         let models = ids.map { $0.lowercased() }
-        let hasUnknown = models.contains { !$0.hasPrefix("gemini") && !Family.thirdParty.matches($0) }
-        let missing: AntigravityModelAvailability = hasUnknown ? .unknown : .unavailable
-        return (
-            models.contains(where: Family.thirdParty.matches) ? .available : missing,
-            models.contains(where: Family.argon.matches) ? .available : missing
-        )
+        if models.contains(where: { $0.hasPrefix("gemini") && $0.contains("argon") }) { return .available }
+        // A listing with an unfamiliar family may be incomplete, so it does not deny access.
+        let isFamiliar = models.allSatisfy { id in ["gemini", "claude", "gpt"].contains { id.hasPrefix($0) } }
+        return isFamiliar ? .unavailable : .unknown
     }
 
     private static func cliModelIDs(_ data: Data) -> [String]? {
@@ -60,17 +56,6 @@ public enum AntigravityModelAccessParser {
 
         struct Model: Decodable {
             let id: String
-        }
-    }
-
-    private enum Family {
-        case thirdParty, argon
-
-        func matches(_ identifier: String) -> Bool {
-            switch self {
-            case .thirdParty: identifier.hasPrefix("claude") || identifier.hasPrefix("gpt")
-            case .argon: identifier.hasPrefix("gemini") && identifier.contains("argon")
-            }
         }
     }
 }

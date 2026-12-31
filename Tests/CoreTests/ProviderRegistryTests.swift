@@ -122,7 +122,7 @@ struct ProviderRegistryTests {
         let snapshot = AntigravityQuotaSnapshot.preview
         let store = AntigravityUsageStore(
             defaults: defaults, fetchSnapshot: { snapshot },
-            fetchCLIModelAccess: { throw AntigravityQuotaClientError.cliUnavailable },
+            fetchArgonAvailability: { throw AntigravityQuotaClientError.cliUnavailable },
             fetchCLISubscriptionPlan: { nil }, cliExecutableIdentity: { nil }, installationDetector: { true })
         let registry = QuotaProviderRegistry.builtIn(
             codex: UsageStore(previewMode: true), antigravity: store,

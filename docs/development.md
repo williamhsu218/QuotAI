@@ -117,8 +117,8 @@ xcrun swiftc -swift-version 6 -strict-concurrency=complete -parse-as-library Cor
 ```
 
 加 `--live` 只读实际账号额度与权限分类，不输出认证或模型配置原文。
-原生预览支持 `antigravity` 来源及 `available`、`denied`、`exhausted`、`unknown`、`missing`、`failed` 场景，
-例如 `QUOTAI_BUILD_ROOT=/tmp/quotai-qa ./script/build_and_run.sh --preview panel general dark antigravity denied`。
+原生预览支持 `antigravity` 来源及 `available`、`exhausted`、`low`、`expired`、`signin`、`failed` 场景，
+例如 `QUOTAI_BUILD_ROOT=/tmp/quotai-qa ./script/build_and_run.sh --preview panel general dark antigravity exhausted`。
 Argon 独立周额度场景为 `argon`、`argon-denied`、`argon-unknown`、`argon-exhausted`、`argon-shared`；
 可用于原生预览和 `--render-preview`。`argon-shared` 模拟没有独立池的账号，不新增 Argon 标签。
 `QUOTAI_BUILD_ROOT` 可将构建、预览和打包产物放在项目外；未设置时保持原有 `build/` 路径。
@@ -186,7 +186,7 @@ python3 script/finalize_release.py 3.0.5
 逐步手动执行上传和更新源提交时，也必须在本机安装验收后调用 `--finalize`；只有 `CLEANUP_STATUS=complete` 才表示本次发布收尾完成，`deferred` 的产物须保留并按回执原因处理后重试。
 自动收尾核验文件、签名与使用状态；系统“储存空间 → 应用程序”的图形列表仍在本机发布验收时复核。
 
-当前发布内容见[3.0.21 版本说明](../Design/release-notes-3.0.21.md)。测试、构建与本机安装状态分别验证。
+当前发布内容见[3.0.22 版本说明](../Design/release-notes-3.0.22.md)。测试、构建与本机安装状态分别验证。
 
 ad-hoc 签名没有 Apple Developer ID 或公证。可信安装包经浏览器等途径传输后可能带隔离标记。
 若无法打开，先将 App 移入“应用程序”，确认来源后执行：

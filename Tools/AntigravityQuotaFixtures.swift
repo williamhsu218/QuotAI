@@ -5,10 +5,9 @@ enum AntigravityQuotaFixtures {
     static func snapshot(_ scenario: String) -> AntigravityQuotaSnapshot {
         let now = Date()
         let base = AntigravityQuotaSnapshot.preview
-        var groups = base.groups.compactMap { group -> AntigravityQuotaGroup? in
-            if scenario == "missing", group.id == "3p" { return nil }
-            let expired = scenario == "expired" && group.id == "3p"
-            let exhausted = (scenario == "exhausted" || expired) && group.id == "3p"
+        var groups = base.groups.map { group -> AntigravityQuotaGroup in
+            let expired = scenario == "expired"
+            let exhausted = scenario == "exhausted" || expired
             return AntigravityQuotaGroup(
                 id: group.id, displayName: group.displayName,
                 fiveHour: .init(
@@ -35,7 +34,6 @@ enum AntigravityQuotaFixtures {
         }
         return AntigravityQuotaSnapshot(
             fetchedAt: now, groups: groups, subscriptionPlan: base.subscriptionPlan,
-            thirdPartyAvailability: scenario == "denied" ? .unavailable : scenario == "unknown" ? .unknown : .available,
             argonAvailability: scenario == "argon-denied"
                 ? .unavailable : scenario == "argon-unknown" ? .unknown : .available)
     }

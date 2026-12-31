@@ -156,18 +156,14 @@ enum AntigravityCLI {
         return failure.error.range(of: message, options: .caseInsensitive) != nil
     }
 
-    static func fetchModelAccess(
-        executable: URL? = nil
-    ) async throws -> (
-        thirdParty: AntigravityModelAvailability, argon: AntigravityModelAvailability
-    ) {
+    static func fetchArgonAvailability(executable: URL? = nil) async throws -> AntigravityModelAvailability {
         do {
             let executable = try await supportedExecutable(executable)
             let models = try await ProcessIO.capture(
                 executable: executable, arguments: ["--output-format", "json", "models"], timeout: 12,
                 outputLimit: 128 * 1024, on: queue)
             try Task.checkCancellation()
-            return AntigravityModelAccessParser.cliAvailability(data: models)
+            return AntigravityModelAccessParser.argonAvailability(cliModelList: models)
         } catch ProcessIO.CaptureError.timedOut {
             try Task.checkCancellation()
             throw AntigravityQuotaClientError.cliTimedOut

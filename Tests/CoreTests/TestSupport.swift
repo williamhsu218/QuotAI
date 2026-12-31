@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 
+@testable import QuotAICore
+
 /// A temporary directory without symbolic links in its path. Private cache
 /// writes reject symlinked ancestors such as macOS's /var → /private/var.
 struct TemporaryDirectory {
@@ -96,6 +98,16 @@ func antigravityCLIUsageReport(groups: String) -> Data {
          "usage":{"input_tokens":0,"output_tokens":0,"thinking_tokens":0,"cache_read_tokens":0,"total_tokens":0},
          "command":{"name":"usage","data":{"groups":\#(groups)}}}
         """#.utf8)
+}
+
+/// The preview account plus a separate weekly Argon pool that it may use.
+func antigravitySnapshotWithArgon() -> AntigravityQuotaSnapshot {
+    let base = AntigravityQuotaSnapshot.preview
+    let argon = AntigravityQuotaGroup(
+        id: AntigravityQuotaTab.argon.rawValue, displayName: "Gemini 4 Argon", fiveHour: nil,
+        sevenDay: .init(kind: .sevenDay, remainingPercent: 37, resetsAt: nil))
+    return AntigravityQuotaSnapshot(
+        fetchedAt: base.fetchedAt, groups: base.groups + [argon], argonAvailability: .available)
 }
 
 /// A zero-turn `agy --output-format json models` listing with the given model identifiers.

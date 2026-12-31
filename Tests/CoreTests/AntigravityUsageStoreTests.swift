@@ -22,7 +22,7 @@ struct AntigravityUsageStoreTests {
         let store = AntigravityUsageStore(
             defaults: defaults.defaults,
             fetchSnapshot: { .preview },
-            fetchCLIModelAccess: { throw AntigravityQuotaClientError.cliUnavailable },
+            fetchArgonAvailability: { throw AntigravityQuotaClientError.cliUnavailable },
             fetchCLISubscriptionPlan: { nil },
             cliExecutableIdentity: { nil },
             installationDetector: { true }
@@ -48,7 +48,7 @@ struct AntigravityUsageStoreTests {
                 await calls.append(true)
                 return .preview
             },
-            fetchCLIModelAccess: { throw AntigravityQuotaClientError.cliUnavailable },
+            fetchArgonAvailability: { throw AntigravityQuotaClientError.cliUnavailable },
             fetchCLISubscriptionPlan: { nil },
             cliExecutableIdentity: { nil },
             installationDetector: { true }
@@ -98,7 +98,7 @@ struct AntigravityUsageStoreTests {
                 }
                 return result
             },
-            fetchCLIModelAccess: { throw AntigravityQuotaClientError.cliUnavailable },
+            fetchArgonAvailability: { throw AntigravityQuotaClientError.cliUnavailable },
             fetchCLISubscriptionPlan: { nil },
             cliExecutableIdentity: { nil },
             installationDetector: { true }
@@ -137,7 +137,7 @@ struct AntigravityUsageStoreTests {
                 await calls.append(true)
                 return try await responses.next()
             },
-            fetchCLIModelAccess: { throw AntigravityQuotaClientError.cliUnavailable },
+            fetchArgonAvailability: { throw AntigravityQuotaClientError.cliUnavailable },
             fetchCLISubscriptionPlan: { nil },
             cliExecutableIdentity: { nil },
             installationDetector: { true }
@@ -170,7 +170,7 @@ struct AntigravityUsageStoreTests {
         let store = AntigravityUsageStore(
             defaults: defaults.defaults,
             fetchSnapshot: { try await responses.next() },
-            fetchCLIModelAccess: { throw AntigravityQuotaClientError.cliUnavailable },
+            fetchArgonAvailability: { throw AntigravityQuotaClientError.cliUnavailable },
             fetchCLISubscriptionPlan: { nil },
             cliExecutableIdentity: { nil },
             installationDetector: { true }
@@ -201,7 +201,7 @@ struct AntigravityUsageStoreTests {
                 await finished.append(true)
                 return .preview
             },
-            fetchCLIModelAccess: { throw AntigravityQuotaClientError.cliUnavailable },
+            fetchArgonAvailability: { throw AntigravityQuotaClientError.cliUnavailable },
             fetchCLISubscriptionPlan: { nil },
             cliExecutableIdentity: { nil },
             installationDetector: { true }
@@ -227,7 +227,7 @@ struct AntigravityUsageStoreTests {
         let store = AntigravityUsageStore(
             defaults: defaults.defaults,
             fetchSnapshot: { .preview },
-            fetchCLIModelAccess: { throw AntigravityQuotaClientError.cliUnavailable },
+            fetchArgonAvailability: { throw AntigravityQuotaClientError.cliUnavailable },
             fetchCLISubscriptionPlan: { nil },
             cliExecutableIdentity: { nil },
             installationDetector: { installed.value }
@@ -252,7 +252,7 @@ struct AntigravityUsageStoreTests {
         let store = AntigravityUsageStore(
             defaults: defaults.defaults,
             fetchSnapshot: { throw ProbeFailure() },
-            fetchCLIModelAccess: { throw AntigravityQuotaClientError.cliUnavailable },
+            fetchArgonAvailability: { throw AntigravityQuotaClientError.cliUnavailable },
             fetchCLISubscriptionPlan: { nil },
             cliExecutableIdentity: { nil },
             installationDetector: { true }
@@ -272,8 +272,7 @@ struct AntigravityUsageStoreTests {
         let cliSnapshot = AntigravityQuotaSnapshot(
             fetchedAt: AntigravityQuotaSnapshot.preview.fetchedAt,
             groups: AntigravityQuotaSnapshot.preview.groups,
-            subscriptionPlan: nil,
-            thirdPartyAvailability: .available
+            subscriptionPlan: nil
         )
         let planGate = Gate()
         let planCalls = CallLog<Int>()
@@ -282,7 +281,7 @@ struct AntigravityUsageStoreTests {
         let store = AntigravityUsageStore(
             defaults: defaults.defaults,
             fetchSnapshot: { cliSnapshot },
-            fetchCLIModelAccess: { (.available, .unknown) },
+            fetchArgonAvailability: { .unknown },
             fetchCLISubscriptionPlan: {
                 let count = await planCalls.values.count + 1
                 await planCalls.append(count)
@@ -340,7 +339,6 @@ struct AntigravityUsageStoreTests {
             fetchedAt: AntigravityQuotaSnapshot.preview.fetchedAt,
             groups: AntigravityQuotaSnapshot.preview.groups,
             subscriptionPlan: nil,
-            thirdPartyAvailability: .available,
             argonAvailability: .unavailable
         )
         let planGate = Gate()
@@ -350,7 +348,7 @@ struct AntigravityUsageStoreTests {
         let store = AntigravityUsageStore(
             defaults: defaults.defaults,
             fetchSnapshot: { cliSnapshot },
-            fetchCLIModelAccess: { (.available, .unknown) },
+            fetchArgonAvailability: { .unknown },
             fetchCLISubscriptionPlan: {
                 await withTaskCancellationHandler {
                     planStarted.value = true
@@ -393,15 +391,15 @@ struct AntigravityUsageStoreTests {
         let gate = Gate()
         let available = LockedValue(false)
         let quota = AntigravityQuotaSnapshot(
-            fetchedAt: clock.value, groups: AntigravityQuotaSnapshot.preview.groups,
+            fetchedAt: clock.value, groups: antigravitySnapshotWithArgon().groups,
             subscriptionPlan: SubscriptionPlan(identifier: "Google AI Pro"))
         let store = AntigravityUsageStore(
             defaults: defaults.defaults,
             fetchSnapshot: { quota },
-            fetchCLIModelAccess: {
+            fetchArgonAvailability: {
                 await calls.append(true)
                 await gate.wait()
-                return (available.value ? .available : .unavailable, .unavailable)
+                return available.value ? .available : .unavailable
             },
             fetchCLISubscriptionPlan: {
                 Issue.record("A reported plan should not start a plan probe")
@@ -414,30 +412,30 @@ struct AntigravityUsageStoreTests {
         defer { store.stop() }
         try await waitUntil("model lookup has started") { await calls.values.count == 1 }
         #expect(store.phase == .ready && store.snapshot?.group(id: "gemini")?.fiveHour != nil)
-        #expect(store.snapshot?.thirdPartyAvailability == .unknown)
+        #expect(store.snapshot?.argonAvailability == .unknown)
 
         await gate.open()
-        try await waitUntil("model access is visible") { store.snapshot?.thirdPartyAvailability == .unavailable }
+        try await waitUntil("model access is visible") { store.snapshot?.argonAvailability == .unavailable }
         #expect(selectionKeys.allSatisfy { defaults.defaults.string(forKey: $0) == "3p" })
 
         clock.value += 900
         await store.refresh()
         await store.userRefresh()
-        #expect(store.snapshot?.thirdPartyAvailability == .unavailable)
+        #expect(store.snapshot?.argonAvailability == .unavailable)
         #expect(await calls.values.count == 1)
 
         available.value = true
         clock.value += 2_700
         await store.refresh()
         try await waitUntil("expiring model access is refreshed") {
-            store.snapshot?.thirdPartyAvailability == .available
+            store.snapshot?.argonAvailability == .available
         }
         #expect(await calls.values.count == 2)
 
         available.value = false
         await store.fullRefresh()
         try await waitUntil("full refresh bypasses the model cache") {
-            store.snapshot?.thirdPartyAvailability == .unavailable
+            store.snapshot?.argonAvailability == .unavailable
         }
         #expect(await calls.values.count == 3)
     }
@@ -453,7 +451,7 @@ struct AntigravityUsageStoreTests {
                 fetchedAt: now,
                 groups: [
                     .init(
-                        id: "gemini", displayName: "Gemini", fiveHour: nil,
+                        id: AntigravityQuotaTab.argon.rawValue, displayName: "Gemini 4 Argon", fiveHour: nil,
                         sevenDay: .init(kind: .sevenDay, remainingPercent: 50, resetsAt: now + seconds))
                 ],
                 subscriptionPlan: plan)
@@ -465,15 +463,15 @@ struct AntigravityUsageStoreTests {
         let store = AntigravityUsageStore(
             defaults: defaults.defaults,
             fetchSnapshot: { try await responses.next() },
-            fetchCLIModelAccess: {
+            fetchArgonAvailability: {
                 let index = await calls.values.count
                 await calls.append(index)
                 if index == 0 {
                     await oldGate.wait()
                     await finished.append(true)
-                    return (.available, .available)
+                    return .available
                 }
-                return (.unavailable, .unavailable)
+                return .unavailable
             },
             fetchCLISubscriptionPlan: { nil },
             cliExecutableIdentity: { nil },
@@ -483,13 +481,41 @@ struct AntigravityUsageStoreTests {
         try await waitUntil("old scope model lookup starts") { await calls.values == [0] }
 
         await store.refresh()
-        try await waitUntil("new scope model result applies") { store.snapshot?.thirdPartyAvailability == .unavailable }
+        try await waitUntil("new scope model result applies") { store.snapshot?.argonAvailability == .unavailable }
         #expect(await calls.values == [0, 1])
 
         await oldGate.open()
         try await waitUntil("old scope lookup returns") { await finished.values == [true] }
         try await Task.sleep(for: .milliseconds(50))
-        #expect(store.snapshot?.thirdPartyAvailability == .unavailable)
-        #expect(store.snapshot?.group(id: "gemini")?.sevenDay?.resetsAt == now + 20_000)
+        #expect(store.snapshot?.argonAvailability == .unavailable)
+        #expect(store.snapshot?.groups.first?.sevenDay?.resetsAt == now + 20_000)
+    }
+
+    @Test("Without an Argon pool the model list is never requested")
+    func skipsModelLookupWithoutArgon() async throws {
+        let defaults = try IsolatedDefaults()
+        defer { defaults.remove() }
+        let planCalls = CallLog<Bool>()
+        let store = AntigravityUsageStore(
+            defaults: defaults.defaults,
+            fetchSnapshot: {
+                .init(fetchedAt: Date(), groups: AntigravityQuotaSnapshot.preview.groups)
+            },
+            fetchArgonAvailability: {
+                Issue.record("Gemini quota alone should not start a model lookup")
+                return .unknown
+            },
+            fetchCLISubscriptionPlan: {
+                await planCalls.append(true)
+                return SubscriptionPlan(identifier: "Google AI Pro")
+            },
+            cliExecutableIdentity: { nil },
+            installationDetector: { true })
+        store.start()
+        defer { store.stop() }
+        try await waitUntil("the plan is read on its own") { store.snapshot?.subscriptionPlan?.displayName == "Pro" }
+        await store.fullRefresh()
+        try await waitUntil("a full refresh reads the plan again") { await planCalls.values.count == 2 }
+        #expect(store.snapshot?.panelGroups.map(\.id) == ["gemini"])
     }
 }

@@ -35,7 +35,7 @@ struct QuotaFeaturePolicyTests {
     @Test("An expired zero no longer marks the Antigravity group as exhausted")
     func expiredGroup() {
         let group = AntigravityQuotaGroup(
-            id: "3p", displayName: "Claude",
+            id: "gemini", displayName: "Gemini",
             fiveHour: .init(kind: .fiveHour, remainingPercent: 0, resetsAt: now),
             sevenDay: .init(kind: .sevenDay, remainingPercent: 28, resetsAt: now.addingTimeInterval(3600)),
             isExhausted: true)
@@ -166,6 +166,28 @@ struct QuotaFeaturePolicyTests {
         for minute in 3...600 { try await restarted.record([featureSample(60, at: date(minute))], at: date(minute)) }
         #expect(try Data(contentsOf: journal).split(separator: 0x0A).count < 200)
         #expect(try await restarted.load(at: date(600)).count == 601)
+    }
+
+    @Test("Samples of the retired third-party pool are hidden without being deleted")
+    func retiredHistory() async throws {
+        let directory = try TemporaryDirectory()
+        defer { directory.remove() }
+        let url = directory.file("history.json")
+        func sample(_ provider: QuotaProvider, _ groupID: String) -> QuotaHistoryPoint {
+            QuotaHistoryPoint(
+                provider: provider, providerName: provider.displayName, groupID: groupID, groupName: "",
+                window: .fiveHour, timestamp: now, remainingPercent: 50, resetsAt: nil)
+        }
+        let saved = [sample(.antigravity, "3p"), sample(.antigravity, "gemini"), sample(.codex, "3p")]
+        try PrivateJSONFile.write(saved, to: url)
+        let original = try Data(contentsOf: url)
+
+        let ledger = QuotaHistoryLedger(url: url)
+        for _ in 0..<2 {
+            let shown = try await ledger.load(at: now)
+            #expect(shown.map(\.seriesID) == ["antigravity/gemini/fiveHour", "codex/3p/fiveHour"])
+        }
+        #expect(try Data(contentsOf: url) == original)
     }
 
     @Test("A complete final entry without a line break is preserved on the next append")

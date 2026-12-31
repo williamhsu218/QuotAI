@@ -226,9 +226,6 @@ struct SourceSettingsView: View {
                             .tag(effectiveAntigravityInterval)
                     }
                 }
-                if let message = antigravity.snapshot?.thirdPartyStatusMessage {
-                    SettingsNote(message).accessibilityIdentifier("antigravity.modelAccessStatus")
-                }
             }
         }
     }

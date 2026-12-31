@@ -19,14 +19,14 @@ func lowestGroup() {
         ProviderQuotaSnapshot(provider: .antigravity, providerName: "Antigravity", fetchedAt: now, groups: groups)
             .lowestGroup(at: date)?.id
     }
-    #expect(lowest([pool("gemini", 76, 61), pool("3p", 41, 88)], at: now) == "3p")
-    #expect(lowest([pool("gemini", 76, 30), pool("3p", 41, 88)], at: now) == "gemini")
-    #expect(lowest([pool("gemini", 40, 80), pool("3p", 40, 90)], at: now) == "gemini")
+    #expect(lowest([pool("gemini", 76, 61), pool("argon", 41, 88)], at: now) == "argon")
+    #expect(lowest([pool("gemini", 76, 30), pool("argon", 41, 88)], at: now) == "gemini")
+    #expect(lowest([pool("gemini", 40, 80), pool("argon", 40, 90)], at: now) == "gemini")
     #expect(lowest([pool("gemini", nil, nil), pool("argon", nil, 37)], at: now) == "argon")
 
     // A window that has already reset no longer counts, except in fixtures without a clock.
-    let passed = [pool("gemini", 5, 80, resets: now.addingTimeInterval(-1)), pool("3p", 41, 88)]
-    #expect(lowest(passed, at: now) == "3p")
+    let passed = [pool("gemini", 5, 80, resets: now.addingTimeInterval(-1)), pool("argon", 41, 88)]
+    #expect(lowest(passed, at: now) == "argon")
     #expect(lowest(passed, at: nil) == "gemini")
     #expect(lowest([pool("gemini", 5, nil, resets: now)], at: now) == "gemini")
     #expect(lowest([pool("gemini", nil, nil)], at: now) == nil)
